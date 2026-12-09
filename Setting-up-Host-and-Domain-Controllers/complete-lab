@@ -1,0 +1,349 @@
+Lab 5: Setting up Host and Domain Controllers
+Objectives
+By the end of this lab, students will be able to:
+
+Understand the architecture of JBoss EAP domain mode with domain and host controllers
+Configure domain.xml to define domain controller settings and server groups
+Set up host.xml files for host controllers to manage local server instances
+Establish and verify communication between domain and host controllers
+Troubleshoot common domain controller connectivity issues
+Deploy applications across multiple managed servers in a domain
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of JBoss EAP server administration
+Familiarity with XML configuration files
+Knowledge of Linux command line operations
+Understanding of network concepts (IP addresses, ports)
+Completion of previous JBoss EAP installation and configuration labs
+Lab Environment
+Al Nafi provides pre-configured Linux-based cloud machines for this lab. Simply click Start Lab to access your environment. No need to build your own VM or install software - everything is ready to use.
+
+Your lab environment includes:
+
+Two CentOS 8 virtual machines
+JBoss EAP 7.4 pre-installed on both machines
+Network connectivity between machines configured
+Required user permissions and firewall rules set up
+Task 1: Understanding Domain Mode Architecture
+Subtask 1.1: Review Domain Mode Concepts
+Before configuring domain controllers, let's understand the key components:
+
+Domain Controller: The central management point that maintains domain configuration and coordinates management operations across all host controllers.
+
+Host Controller: Manages server instances on a specific host machine and communicates with the domain controller.
+
+Server Groups: Logical groupings of servers that share the same configuration profile and deployments.
+
+Subtask 1.2: Examine Default Configuration Structure
+Connect to your first virtual machine (this will be our domain controller):
+ssh student@domain-controller-vm
+Navigate to the JBoss EAP installation directory:
+cd /opt/jboss-eap-7.4
+Examine the domain configuration structure:
+ls -la domain/configuration/
+You should see files including:
+
+domain.xml - Domain-wide configuration
+host.xml - Host-specific configuration
+host-master.xml - Template for domain controller host
+host-slave.xml - Template for host controller
+Task 2: Configure Domain Controller Settings
+Subtask 2.1: Edit domain.xml for Domain Controller
+Create a backup of the original domain.xml:
+cp domain/configuration/domain.xml domain/configuration/domain.xml.backup
+Open domain.xml for editing:
+vi domain/configuration/domain.xml
+Locate the <server-groups> section and modify it to define our server groups:
+<server-groups>
+    <server-group name="web-servers" profile="full">
+        <jvm name="default">
+            <heap size="1024m" max-size="1024m"/>
+        </jvm>
+        <socket-binding-group ref="full-sockets"/>
+    </server-group>
+    <server-group name="app-servers" profile="full-ha">
+        <jvm name="default">
+            <heap size="2048m" max-size="2048m"/>
+        </jvm>
+        <socket-binding-group ref="full-ha-sockets"/>
+    </server-group>
+</server-groups>
+Configure the management interfaces section to allow remote connections:
+<management-interfaces>
+    <native-interface security-realm="ManagementRealm">
+        <socket-binding native="management-native"/>
+    </native-interface>
+    <http-interface security-realm="ManagementRealm" http-upgrade-enabled="true">
+        <socket-binding http="management-http"/>
+    </http-interface>
+</management-interfaces>
+Save and exit the file (:wq in vi).
+Subtask 2.2: Configure Host Controller for Domain Controller
+Copy the master host template:
+cp domain/configuration/host-master.xml domain/configuration/host.xml
+Edit the host.xml file:
+vi domain/configuration/host.xml
+Configure the host name and domain controller settings:
+<host name="domain-controller" xmlns="urn:jboss:domain:17.0">
+    <management>
+        <security-realms>
+            <security-realm name="ManagementRealm">
+                <authentication>
+                    <local default-user="$local" skip-group-loading="true"/>
+                    <properties path="mgmt-users.properties" relative-to="jboss.domain.config.dir"/>
+                </authentication>
+                <authorization map-groups-to-roles="false">
+                    <properties path="mgmt-groups.properties" relative-to="jboss.domain.config.dir"/>
+                </authorization>
+            </security-realm>
+        </security-realms>
+        <management-interfaces>
+            <native-interface security-realm="ManagementRealm">
+                <socket-binding native="management-native"/>
+            </native-interface>
+            <http-interface security-realm="ManagementRealm">
+                <socket-binding http="management-http"/>
+            </http-interface>
+        </management-interfaces>
+    </management>
+    
+    <domain-controller>
+        <local/>
+    </domain-controller>
+    
+    <interfaces>
+        <interface name="management">
+            <inet-address value="0.0.0.0"/>
+        </interface>
+        <interface name="public">
+            <inet-address value="0.0.0.0"/>
+        </interface>
+    </interfaces>
+    
+    <jvms>
+        <jvm name="default">
+            <heap size="64m" max-size="256m"/>
+        </jvm>
+    </jvms>
+    
+    <servers>
+        <server name="server-one" group="web-servers">
+            <socket-bindings port-offset="150"/>
+        </server>
+    </servers>
+</host>
+Save and exit the file.
+Subtask 2.3: Create Management User
+Create a management user for domain administration:
+./bin/add-user.sh
+Follow the prompts:
+Select option a for Management User
+Username: admin
+Password: Admin123!
+Groups: Leave empty (press Enter)
+Is this user going to be used for one AS process: no
+Task 3: Set up Host Controller Configuration
+Subtask 3.1: Configure Second Machine as Host Controller
+Connect to your second virtual machine:
+ssh student@host-controller-vm
+Navigate to JBoss EAP directory:
+cd /opt/jboss-eap-7.4
+Create backup and copy slave template:
+cp domain/configuration/host.xml domain/configuration/host.xml.backup
+cp domain/configuration/host-slave.xml domain/configuration/host.xml
+Subtask 3.2: Configure Host Controller Settings
+Edit the host.xml file:
+vi domain/configuration/host.xml
+Configure the host controller to connect to domain controller:
+<host name="host-controller-1" xmlns="urn:jboss:domain:17.0">
+    <management>
+        <security-realms>
+            <security-realm name="ManagementRealm">
+                <server-identities>
+                    <secret value="QWRtaW4xMjMh"/>
+                </server-identities>
+                <authentication>
+                    <local default-user="$local" skip-group-loading="true"/>
+                    <properties path="mgmt-users.properties" relative-to="jboss.domain.config.dir"/>
+                </authentication>
+            </security-realm>
+        </security-realms>
+        <management-interfaces>
+            <native-interface security-realm="ManagementRealm">
+                <socket-binding native="management-native"/>
+            </native-interface>
+        </management-interfaces>
+    </management>
+    
+    <domain-controller>
+        <remote host="DOMAIN_CONTROLLER_IP" port="9999" security-realm="ManagementRealm" username="admin"/>
+    </domain-controller>
+    
+    <interfaces>
+        <interface name="management">
+            <inet-address value="0.0.0.0"/>
+        </interface>
+        <interface name="public">
+            <inet-address value="0.0.0.0"/>
+        </interface>
+    </interfaces>
+    
+    <jvms>
+        <jvm name="default">
+            <heap size="64m" max-size="256m"/>
+        </jvm>
+    </jvms>
+    
+    <servers>
+        <server name="server-two" group="app-servers">
+            <socket-bindings port-offset="250"/>
+        </server>
+        <server name="server-three" group="web-servers">
+            <socket-bindings port-offset="350"/>
+        </server>
+    </servers>
+</host>
+Replace DOMAIN_CONTROLLER_IP with the actual IP address of your domain controller machine:
+# Get the domain controller IP
+DOMAIN_IP=$(ping -c 1 domain-controller-vm | grep PING | awk '{print $3}' | tr -d '()')
+sed -i "s/DOMAIN_CONTROLLER_IP/$DOMAIN_IP/g" domain/configuration/host.xml
+Subtask 3.3: Generate Secret Value for Authentication
+The secret value in the configuration is a base64-encoded password. To generate it:
+
+Create the secret for password "Admin123!":
+echo -n "Admin123!" | base64
+Update the secret value in host.xml if different from the example above.
+Task 4: Start Domain and Host Controllers
+Subtask 4.1: Start Domain Controller
+On the domain controller machine, start the domain controller:
+./bin/domain.sh --host-config=host.xml -b 0.0.0.0 -bmanagement=0.0.0.0
+Wait for the startup to complete. You should see messages indicating:
+Domain controller started
+Management interfaces bound
+Server-one started
+Subtask 4.2: Start Host Controller
+On the host controller machine, start the host controller:
+./bin/domain.sh --host-config=host.xml -b 0.0.0.0 -bmanagement=0.0.0.0
+Monitor the logs for successful connection messages:
+Connection to domain controller established
+Server instances starting
+Registration with domain controller completed
+Task 5: Verify Domain and Host Controller Communication
+Subtask 5.1: Check Domain Controller Status
+On the domain controller, use the CLI to check domain status:
+./bin/jboss-cli.sh --connect --controller=localhost:9990
+Execute domain management commands:
+[domain@localhost:9990 /] :read-children-names(child-type=host)
+[domain@localhost:9990 /] /host=domain-controller:read-resource
+[domain@localhost:9990 /] /host=host-controller-1:read-resource
+Check server group status:
+[domain@localhost:9990 /] /server-group=web-servers:read-resource
+[domain@localhost:9990 /] /server-group=app-servers:read-resource
+Subtask 5.2: Verify Server Instances
+List all running servers across the domain:
+[domain@localhost:9990 /] :read-children-names(child-type=server-config)
+Check individual server status:
+[domain@localhost:9990 /] /host=domain-controller/server=server-one:read-attribute(name=server-state)
+[domain@localhost:9990 /] /host=host-controller-1/server=server-two:read-attribute(name=server-state)
+[domain@localhost:9990 /] /host=host-controller-1/server=server-three:read-attribute(name=server-state)
+Subtask 5.3: Test Management Console Access
+Open a web browser and navigate to the domain controller management console:
+http://DOMAIN_CONTROLLER_IP:9990/console
+Log in with credentials:
+
+Username: admin
+Password: Admin123!
+Verify you can see:
+
+All hosts in the domain
+Server groups and their configurations
+Individual server instances and their status
+Subtask 5.4: Deploy Test Application
+Create a simple test application:
+mkdir -p /tmp/test-app/WEB-INF
+Create a simple index.html:
+cat > /tmp/test-app/index.html << 'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Domain Test Application</title>
+</head>
+<body>
+    <h1>Hello from JBoss EAP Domain!</h1>
+    <p>Server: <%= System.getProperty("jboss.server.name") %></p>
+    <p>Host: <%= System.getProperty("jboss.host.name") %></p>
+</body>
+</html>
+EOF
+Create web.xml:
+cat > /tmp/test-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    <display-name>Domain Test App</display-name>
+</web-app>
+EOF
+Create WAR file:
+cd /tmp/test-app
+jar -cvf ../domain-test.war *
+Deploy to web-servers group using CLI:
+./bin/jboss-cli.sh --connect --controller=localhost:9990
+[domain@localhost:9990 /] deploy /tmp/domain-test.war --server-groups=web-servers
+Verify deployment:
+[domain@localhost:9990 /] /server-group=web-servers/deployment=domain-test.war:read-resource
+Troubleshooting Common Issues
+Issue 1: Host Controller Cannot Connect to Domain Controller
+Symptoms: Host controller fails to start or shows connection errors
+
+Solutions:
+
+Verify network connectivity:
+telnet DOMAIN_CONTROLLER_IP 9999
+Check firewall settings:
+sudo firewall-cmd --list-ports
+sudo firewall-cmd --add-port=9999/tcp --permanent
+sudo firewall-cmd --reload
+Verify management user credentials and secret value
+Issue 2: Server Instances Fail to Start
+Symptoms: Servers show failed status in domain controller
+
+Solutions:
+
+Check port conflicts:
+netstat -tulpn | grep :8080
+Verify JVM memory settings are appropriate for system resources
+
+Check server logs:
+
+tail -f domain/servers/SERVER_NAME/log/server.log
+Issue 3: Management Console Access Issues
+Symptoms: Cannot access web console or authentication fails
+
+Solutions:
+
+Verify management interface binding:
+netstat -tulpn | grep :9990
+Check management user configuration:
+cat domain/configuration/mgmt-users.properties
+Ensure proper security realm configuration in host.xml
+Conclusion
+In this lab, you have successfully:
+
+Configured a JBoss EAP domain controller by editing domain.xml to define server groups and management interfaces
+Set up host controllers to manage server instances across multiple machines
+Established secure communication between domain and host controllers using management users and security realms
+Verified domain functionality by checking server status and deploying applications across server groups
+Gained hands-on experience with enterprise-level JBoss EAP domain management
+This domain controller setup is crucial for enterprise environments where you need to manage multiple JBoss EAP instances centrally. The skills learned here directly apply to the Red Hat Certified Specialist in Enterprise Application Server Administration exam and real-world enterprise deployments.
+
+Key Benefits Achieved:
+
+Centralized Management: Single point of control for multiple server instances
+Scalability: Easy addition of new hosts and servers to the domain
+Consistency: Uniform configuration and deployment across server groups
+Efficiency: Simplified administration and monitoring of enterprise applications
+The domain mode configuration you've implemented provides the foundation for high-availability, scalable enterprise application deployments that are essential in production environments.

@@ -1,0 +1,281 @@
+Lab 2: Configuring Environment Variables
+Objectives
+By the end of this lab, students will be able to:
+
+Understand the purpose and importance of environment variables in Linux systems
+Set up JAVA_HOME environment variable for Java Development Kit (JDK)
+Configure JBOSS_HOME environment variable for JBoss EAP (Enterprise Application Platform)
+Modify the ~/.bashrc file to make environment variables persistent
+Verify environment variable configuration using command-line tools
+Apply best practices for environment variable management in enterprise environments
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Linux command-line interface
+Familiarity with text editors (nano, vi, or vim)
+Knowledge of file system navigation in Linux
+Understanding of shell concepts and terminal usage
+Basic knowledge of Java applications and application servers
+Lab Environment Setup
+Al Nafi Cloud Machine Access: This lab uses Al Nafi's pre-configured Linux-based cloud machines. Simply click Start Lab to access your dedicated environment. No need to build your own virtual machine or install additional software - everything is ready to use.
+
+Your cloud machine includes:
+
+CentOS/RHEL-based Linux distribution
+OpenJDK pre-installed
+JBoss EAP installation files
+Terminal access with sudo privileges
+Task 1: Understanding Environment Variables
+Subtask 1.1: Introduction to Environment Variables
+Environment variables are dynamic values that affect the behavior of running processes on your system. They provide a way to configure applications and system behavior without modifying code or configuration files directly.
+
+Key Benefits:
+
+Portability: Applications can run in different environments without code changes
+Security: Sensitive information can be stored separately from application code
+Flexibility: Easy configuration changes without application restarts
+Subtask 1.2: Viewing Current Environment Variables
+First, let's examine the current environment variables on your system.
+
+Open a terminal in your Al Nafi cloud machine
+
+Display all current environment variables:
+
+env
+Display environment variables in a more readable format:
+printenv | sort
+Check if JAVA_HOME is already set:
+echo $JAVA_HOME
+Check if JBOSS_HOME is already set:
+echo $JBOSS_HOME
+Expected Output: If these variables are not set, the commands will return empty results.
+
+Task 2: Installing and Locating Java
+Subtask 2.1: Verify Java Installation
+Check if Java is installed on your system:
+java -version
+Check the Java compiler version:
+javac -version
+Find the Java installation directory:
+which java
+Find the actual Java home directory:
+readlink -f $(which java)
+Subtask 2.2: Locate Java Home Directory
+The Java home directory is typically located in one of these paths:
+
+/usr/lib/jvm/java-11-openjdk/ (for OpenJDK 11)
+/usr/lib/jvm/java-8-openjdk/ (for OpenJDK 8)
+/usr/java/latest/ (for Oracle JDK)
+List available Java installations:
+ls -la /usr/lib/jvm/
+Identify the correct Java home path (example for OpenJDK 11):
+ls -la /usr/lib/jvm/java-11-openjdk*
+Note: Record the exact path as you'll need it for setting JAVA_HOME.
+
+Task 3: Setting Up JAVA_HOME Environment Variable
+Subtask 3.1: Temporary JAVA_HOME Configuration
+First, let's set JAVA_HOME temporarily for the current session:
+
+Set JAVA_HOME (replace with your actual Java path):
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk
+Verify the temporary setting:
+echo $JAVA_HOME
+Test that Java tools can be found:
+$JAVA_HOME/bin/java -version
+Subtask 3.2: Permanent JAVA_HOME Configuration
+To make JAVA_HOME persistent across system reboots and new terminal sessions:
+
+Open the bashrc file for editing:
+nano ~/.bashrc
+Scroll to the end of the file and add the following lines:
+# Java Environment Variables
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk
+export PATH=$PATH:$JAVA_HOME/bin
+Save and exit the file:
+
+In nano: Press Ctrl + X, then Y, then Enter
+In vi/vim: Press Esc, type :wq, then Enter
+Reload the bashrc file to apply changes:
+
+source ~/.bashrc
+Verify the persistent configuration:
+echo $JAVA_HOME
+echo $PATH
+Task 4: Installing and Configuring JBoss EAP
+Subtask 4.1: Download JBoss EAP
+Note: For this lab, we'll use the community version (WildFly) which is freely available.
+
+Create a directory for JBoss installation:
+mkdir -p ~/jboss
+cd ~/jboss
+Download WildFly (JBoss community version):
+wget https://github.com/wildfly/wildfly/releases/download/27.0.1.Final/wildfly-27.0.1.Final.tar.gz
+Extract the downloaded file:
+tar -xzf wildfly-27.0.1.Final.tar.gz
+Create a symbolic link for easier management:
+ln -s wildfly-27.0.1.Final wildfly
+Subtask 4.2: Verify JBoss Installation
+List the JBoss directory contents:
+ls -la ~/jboss/wildfly/
+Check the JBoss version:
+~/jboss/wildfly/bin/standalone.sh --version
+Expected Output: You should see version information for WildFly.
+
+Task 5: Setting Up JBOSS_HOME Environment Variable
+Subtask 5.1: Temporary JBOSS_HOME Configuration
+Set JBOSS_HOME temporarily:
+export JBOSS_HOME=~/jboss/wildfly
+Verify the temporary setting:
+echo $JBOSS_HOME
+Test JBoss accessibility:
+ls -la $JBOSS_HOME/bin/
+Subtask 5.2: Permanent JBOSS_HOME Configuration
+Open the bashrc file again:
+nano ~/.bashrc
+Add the following lines after the Java configuration:
+# JBoss Environment Variables
+export JBOSS_HOME=$HOME/jboss/wildfly
+export PATH=$PATH:$JBOSS_HOME/bin
+Save and exit the file
+
+Reload the bashrc file:
+
+source ~/.bashrc
+Verify the configuration:
+echo $JBOSS_HOME
+Task 6: Comprehensive Environment Variable Verification
+Subtask 6.1: Verify All Environment Variables
+Check JAVA_HOME:
+echo "JAVA_HOME: $JAVA_HOME"
+Check JBOSS_HOME:
+echo "JBOSS_HOME: $JBOSS_HOME"
+Check PATH includes both Java and JBoss:
+echo "PATH: $PATH"
+Verify Java accessibility:
+java -version
+javac -version
+Verify JBoss accessibility:
+which standalone.sh
+Subtask 6.2: Test Environment Variables in New Terminal
+Open a new terminal session
+
+Verify that environment variables persist:
+
+echo $JAVA_HOME
+echo $JBOSS_HOME
+Test that both Java and JBoss commands work:
+java -version
+standalone.sh --version
+Subtask 6.3: Create Verification Script
+Create a script to easily verify your environment setup:
+
+Create a verification script:
+nano ~/verify-env.sh
+Add the following content:
+#!/bin/bash
+echo "=== Environment Variable Verification ==="
+echo "JAVA_HOME: $JAVA_HOME"
+echo "JBOSS_HOME: $JBOSS_HOME"
+echo ""
+echo "=== Java Version ==="
+java -version
+echo ""
+echo "=== JBoss Version ==="
+$JBOSS_HOME/bin/standalone.sh --version
+echo ""
+echo "=== PATH Verification ==="
+echo "Java binary location: $(which java)"
+echo "JBoss binary location: $(which standalone.sh)"
+echo ""
+echo "Environment verification complete!"
+Make the script executable:
+chmod +x ~/verify-env.sh
+Run the verification script:
+~/verify-env.sh
+Task 7: Advanced Environment Variable Management
+Subtask 7.1: Understanding bashrc vs bash_profile
+View the difference between configuration files:
+ls -la ~/.*rc
+ls -la ~/.*profile
+Understand when each file is loaded:
+~/.bashrc: Loaded for interactive non-login shells
+~/.bash_profile: Loaded for login shells
+Subtask 7.2: System-wide Environment Variables
+For system-wide environment variables (optional advanced step):
+
+View system-wide environment files:
+ls -la /etc/environment
+ls -la /etc/profile.d/
+Create a system-wide Java configuration (requires sudo):
+sudo nano /etc/profile.d/java.sh
+Add system-wide configuration:
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk
+export PATH=$PATH:$JAVA_HOME/bin
+Troubleshooting Common Issues
+Issue 1: Environment Variables Not Persisting
+Problem: Variables work in current session but disappear after logout.
+
+Solution:
+
+Ensure you edited the correct file (~/.bashrc)
+Verify the file was saved properly
+Run source ~/.bashrc after making changes
+Issue 2: Java Not Found
+Problem: java -version returns "command not found"
+
+Solution:
+
+Verify Java installation: rpm -qa | grep java
+Install OpenJDK if missing: sudo yum install java-11-openjdk-devel
+Verify JAVA_HOME path exists: ls -la $JAVA_HOME
+Issue 3: JBoss Path Issues
+Problem: JBoss commands not working
+
+Solution:
+
+Verify JBOSS_HOME path: ls -la $JBOSS_HOME
+Check file permissions: ls -la $JBOSS_HOME/bin/standalone.sh
+Make scripts executable: chmod +x $JBOSS_HOME/bin/*.sh
+Issue 4: PATH Not Updated
+Problem: Commands not found even with correct environment variables
+
+Solution:
+
+Check PATH variable: echo $PATH
+Ensure PATH export includes the new directories
+Reload configuration: source ~/.bashrc
+Best Practices and Security Considerations
+Security Best Practices
+Avoid storing sensitive information in environment variables visible to all processes
+Use proper file permissions for configuration files:
+chmod 600 ~/.bashrc
+Regular auditing of environment variables:
+env | grep -E "(JAVA|JBOSS|PATH)"
+Performance Considerations
+Minimize PATH length to improve command lookup speed
+Use absolute paths in environment variables when possible
+Avoid redundant entries in PATH variable
+Conclusion
+In this lab, you have successfully:
+
+Configured JAVA_HOME environment variable to point to your Java installation
+Set up JBOSS_HOME environment variable for JBoss EAP/WildFly
+Modified ~/.bashrc to make environment variables persistent across sessions
+Verified configuration using echo commands and practical tests
+Created verification scripts for ongoing environment management
+Learned troubleshooting techniques for common environment variable issues
+Why This Matters
+Environment variables are crucial for:
+
+Enterprise Application Deployment: Applications rely on these variables to locate required resources
+DevOps Automation: Scripts and deployment tools use environment variables for configuration
+Security: Proper environment configuration prevents security vulnerabilities
+Portability: Applications can run across different environments with proper variable configuration
+Next Steps
+With your environment variables properly configured, you're now ready to:
+
+Deploy Java applications to JBoss EAP
+Configure application-specific environment variables
+Set up automated deployment scripts
+Prepare for Red Hat Certified Specialist in Enterprise Application Server Administration exam
+This foundation in environment variable management is essential for any enterprise Java application server administrator and forms a critical component of the Red Hat certification path.

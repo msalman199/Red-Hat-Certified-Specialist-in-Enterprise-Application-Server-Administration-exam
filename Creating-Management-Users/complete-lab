@@ -1,0 +1,313 @@
+Lab Material
+Lab 3: Creating Management Users
+Objectives
+By the end of this lab, you will be able to:
+
+• Execute the add-user.sh script to create administrative users for JBoss EAP • Configure appropriate roles and permissions for management users • Verify user access to the JBoss Management Console and CLI • Understand the security model for JBoss EAP administration • Troubleshoot common user creation and authentication issues
+
+Prerequisites
+Before starting this lab, you should have:
+
+• Basic understanding of Linux command line operations • Familiarity with JBoss EAP/WildFly application server concepts • Knowledge of user management and authentication principles • Completed Lab 1 (JBoss EAP Installation) and Lab 2 (Basic Configuration)
+
+Lab Environment
+Al Nafi Cloud Machines: This lab uses pre-configured Linux-based cloud machines provided by Al Nafi. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes: • CentOS/RHEL 8 or 9 Linux system • JBoss EAP 7.4 or WildFly 26+ installed • Terminal access with sudo privileges • Network connectivity for testing
+
+Task 1: Understanding JBoss User Management
+Subtask 1.1: Explore the User Management Structure
+Navigate to the JBoss installation directory:
+
+cd /opt/jboss-eap-7.4
+Locate the add-user script:
+
+ls -la bin/add-user.sh
+Examine the user storage files:
+
+ls -la standalone/configuration/
+Look for files like: • mgmt-users.properties - Management users • mgmt-groups.properties - Management user groups • application-users.properties - Application users • application-roles.properties - Application user roles
+
+Subtask 1.2: Review Current User Configuration
+Check existing management users:
+
+cat standalone/configuration/mgmt-users.properties
+Check existing management groups:
+
+cat standalone/configuration/mgmt-groups.properties
+Task 2: Creating Administrative Users
+Subtask 2.1: Create a Management Console Administrator
+Start the add-user script in interactive mode:
+
+cd /opt/jboss-eap-7.4
+./bin/add-user.sh
+Follow the interactive prompts:
+
+What type of user do you wish to add? 
+ a) Management User (mgmt-users.properties) 
+ b) Application User (application-users.properties)
+(a): a
+Enter the username:
+
+Enter the details of the new user to add.
+Using realm 'ManagementRealm' as discovered from the existing property files.
+Username : admin
+Set a strong password:
+
+Password recommendations are listed below. To modify these restrictions edit the add-user.properties configuration file.
+ - The password should be different from the username
+ - The password should not be one of the following restricted values {root, admin, administrator}
+ - The password should contain at least 8 characters, 1 alphabetic character(s), 1 digit(s), 1 non-alphanumeric symbol(s)
+
+Password : AdminPass123!
+Re-enter Password : AdminPass123!
+Configure group membership:
+
+What groups do you want this user to belong to? (Please enter a comma separated list, or leave blank for none)[  ]: 
+Press Enter to skip groups for now.
+
+Confirm the user creation:
+
+About to add user 'admin' for realm 'ManagementRealm'
+Is this correct yes/no? yes
+Handle remote access configuration:
+
+Is this new user going to be used for one AS process to connect to another AS process? 
+e.g. for a slave host controller connecting to the master or for a Remoting connection for server to server EJB calls.
+yes/no? no
+Subtask 2.2: Create Additional Management Users
+Create a monitoring user with limited privileges:
+
+./bin/add-user.sh
+Configure the monitoring user:
+
+What type of user do you wish to add? 
+(a): a
+Username : monitor
+Password : MonitorPass123!
+Re-enter Password : MonitorPass123!
+What groups do you want this user to belong to? (Please enter a comma separated list, or leave blank for none)[  ]: Monitor
+Is this correct yes/no? yes
+Is this new user going to be used for one AS process to connect to another AS process? 
+yes/no? no
+Subtask 2.3: Create Users Using Non-Interactive Mode
+Create a user using command-line parameters:
+
+./bin/add-user.sh -u operator -p OperatorPass123! -g SuperUser
+Verify the user was created:
+
+cat standalone/configuration/mgmt-users.properties
+Task 3: Setting Up User Roles and Groups
+Subtask 3.1: Configure Management Groups
+Edit the management groups file:
+
+vi standalone/configuration/mgmt-groups.properties
+Add group assignments:
+
+# Management Groups
+admin=SuperUser,Administrator
+monitor=Monitor,Auditor
+operator=SuperUser
+Save and exit the file (Press Esc, then :wq in vi)
+
+Subtask 3.2: Understand Role-Based Access Control
+Review the default security domain configuration:
+
+grep -A 20 -B 5 "ManagementRealm" standalone/configuration/standalone.xml
+Examine the access control configuration:
+
+grep -A 10 -B 5 "access-control" standalone/configuration/standalone.xml
+Task 4: Testing Management Console Access
+Subtask 4.1: Start the JBoss Server
+Start JBoss EAP in standalone mode:
+
+cd /opt/jboss-eap-7.4
+./bin/standalone.sh -b 0.0.0.0 -bmanagement 0.0.0.0
+Wait for the server to start completely. Look for this message:
+
+[Server:server-one] WFLYSRV0025: WildFly Full 26.1.1.Final (WildFly Core 18.1.1.Final) started
+Subtask 4.2: Access the Management Console
+Open a web browser and navigate to:
+
+http://your-server-ip:9990/console
+Test the admin user login: • Username: admin • Password: AdminPass123!
+
+Verify successful login by checking: • Dashboard loads properly • Navigation menu is accessible • Server status is displayed
+
+Test different user permissions: • Log out and log in as monitor • Note any differences in available options • Log out and log in as operator
+
+Subtask 4.3: Test CLI Access
+Open a new terminal and connect using CLI:
+
+cd /opt/jboss-eap-7.4
+./bin/jboss-cli.sh --connect --user=admin
+Enter the password when prompted:
+
+Password: AdminPass123!
+Test basic CLI commands:
+
+[standalone@localhost:9990 /] :whoami
+[standalone@localhost:9990 /] :read-attribute(name=server-state)
+[standalone@localhost:9990 /] /subsystem=logging:read-resource
+Test with different users:
+
+[standalone@localhost:9990 /] quit
+./bin/jboss-cli.sh --connect --user=monitor
+Task 5: Advanced User Management
+Subtask 5.1: Create Application Users
+Create an application user for testing:
+
+./bin/add-user.sh
+Configure as application user:
+
+What type of user do you wish to add? 
+(a): b
+Username : appuser
+Password : AppUserPass123!
+Re-enter Password : AppUserPass123!
+What groups do you want this user to belong to? (Please enter a comma separated list, or leave blank for none)[  ]: users
+Is this correct yes/no? yes
+Subtask 5.2: Batch User Creation Script
+Create a script for batch user creation:
+
+vi create-users.sh
+Add the following content:
+
+#!/bin/bash
+
+JBOSS_HOME="/opt/jboss-eap-7.4"
+
+# Array of users to create
+declare -a USERS=(
+    "developer:DevPass123!:Developer"
+    "tester:TestPass123!:Tester"
+    "deployer:DeployPass123!:Deployer"
+)
+
+# Create management users
+for user_info in "${USERS[@]}"; do
+    IFS=':' read -r username password group <<< "$user_info"
+    echo "Creating user: $username"
+    $JBOSS_HOME/bin/add-user.sh -u "$username" -p "$password" -g "$group" -s
+done
+
+echo "User creation completed!"
+Make the script executable and run it:
+
+chmod +x create-users.sh
+./create-users.sh
+Subtask 5.3: Password Policy Configuration
+Review password policy settings:
+
+cat bin/add-user.properties
+Modify password requirements (if needed):
+
+vi bin/add-user.properties
+Example password policy modifications:
+
+# Password restrictions
+password.restriction.minLength=10
+password.restriction.minAlpha=2
+password.restriction.minDigit=2
+password.restriction.minSymbol=1
+password.restriction.mustNotMatchUsername=true
+password.restriction.forbiddenValues=root,admin,administrator,password,123456
+Task 6: Security Best Practices
+Subtask 6.1: Secure User Storage
+Set appropriate file permissions:
+
+chmod 600 standalone/configuration/mgmt-users.properties
+chmod 600 standalone/configuration/mgmt-groups.properties
+chmod 600 standalone/configuration/application-users.properties
+chmod 600 standalone/configuration/application-roles.properties
+Verify file ownership:
+
+ls -la standalone/configuration/*users.properties
+ls -la standalone/configuration/*groups.properties
+ls -la standalone/configuration/*roles.properties
+Subtask 6.2: Enable SSL for Management Interface
+Generate a keystore for SSL:
+
+keytool -genkeypair -alias management -keyalg RSA -keysize 2048 -validity 365 \
+        -keystore standalone/configuration/management.keystore \
+        -storepass changeit -keypass changeit \
+        -dname "CN=localhost,OU=IT,O=Company,L=City,ST=State,C=US"
+Configure SSL in standalone.xml (this is for reference - actual configuration would be done through CLI):
+
+<management-interfaces>
+    <http-interface security-realm="ManagementRealm" http-upgrade-enabled="true">
+        <http-upgrade sasl-authentication-factory="management-sasl-authentication"/>
+        <socket-binding http="management-http" https="management-https"/>
+    </http-interface>
+</management-interfaces>
+Troubleshooting Common Issues
+Issue 1: User Creation Fails
+Problem: add-user.sh script fails with permission errors
+
+Solution:
+
+# Check file permissions
+ls -la bin/add-user.sh
+# Make executable if needed
+chmod +x bin/add-user.sh
+# Run as appropriate user
+sudo -u jboss ./bin/add-user.sh
+Issue 2: Cannot Access Management Console
+Problem: Authentication fails for created users
+
+Solutions:
+
+Verify user exists in properties file:
+
+grep "username" standalone/configuration/mgmt-users.properties
+Check server binding:
+
+netstat -tlnp | grep 9990
+Restart the server:
+
+./bin/jboss-cli.sh --connect --command=:shutdown
+./bin/standalone.sh -b 0.0.0.0 -bmanagement 0.0.0.0
+Issue 3: CLI Connection Problems
+Problem: CLI fails to connect with created users
+
+Solutions:
+
+Test with full connection string:
+
+./bin/jboss-cli.sh --connect --controller=localhost:9990 --user=admin
+Check management interface binding:
+
+grep -A 5 "management-http" standalone/configuration/standalone.xml
+Verification and Testing
+Final Verification Steps
+List all created users:
+
+echo "Management Users:"
+cat standalone/configuration/mgmt-users.properties | grep -v "^#" | cut -d'=' -f1
+
+echo "Application Users:"
+cat standalone/configuration/application-users.properties | grep -v "^#" | cut -d'=' -f1
+Test each user's console access: • Navigate to http://your-server-ip:9990/console • Test login with each created user • Verify appropriate access levels
+
+Test CLI access for each user:
+
+./bin/jboss-cli.sh --connect --user=admin --commands=":whoami,quit"
+./bin/jboss-cli.sh --connect --user=monitor --commands=":whoami,quit"
+./bin/jboss-cli.sh --connect --user=operator --commands=":whoami,quit"
+Verify group memberships:
+
+cat standalone/configuration/mgmt-groups.properties
+Conclusion
+In this lab, you have successfully:
+
+• Mastered the add-user.sh script for creating both management and application users in JBoss EAP • Configured user roles and groups to implement proper access control and security • Tested user authentication through both the Management Console and CLI interfaces • Implemented security best practices including proper file permissions and password policies • Created automation scripts for batch user creation and management
+
+Why This Matters: User management is a critical security component in enterprise application servers. Proper user creation and role assignment ensures that:
+
+Only authorized personnel can access administrative functions
+Users have appropriate levels of access based on their responsibilities
+Security policies are enforced consistently across the environment
+Audit trails can be maintained for compliance requirements
+These skills are essential for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and real-world JBoss EAP administration. You now have the foundation to implement secure, role-based access control in production environments.
+
+Next Steps: In the following labs, you will learn about deploying applications, configuring datasources, and implementing advanced security features that build upon the user management skills you've developed here.

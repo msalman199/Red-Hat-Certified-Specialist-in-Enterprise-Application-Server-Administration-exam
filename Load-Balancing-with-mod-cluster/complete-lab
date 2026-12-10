@@ -1,0 +1,618 @@
+Lab 16: Load Balancing with mod_cluster
+Objectives
+By the end of this lab, students will be able to:
+
+Install and configure Apache HTTPD with mod_cluster module
+Set up JBoss Application Server instances to work with mod_cluster
+Configure load balancing across multiple JBoss instances
+Test traffic distribution and failover scenarios
+Monitor cluster status and performance
+Troubleshoot common mod_cluster configuration issues
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Linux command line operations
+Familiarity with Apache HTTP Server configuration
+Knowledge of JBoss/WildFly application server basics
+Understanding of networking concepts (ports, IP addresses)
+Experience with text editors (vi/vim or nano)
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines for this lab. Simply click Start Lab to access your environment - no need to build your own VM or install operating systems.
+
+Your lab environment includes:
+
+CentOS 8 or RHEL 8 based system
+Root access privileges
+Internet connectivity for package downloads
+Pre-installed development tools
+Task 1: Install and Configure Apache HTTPD with mod_cluster
+Subtask 1.1: Install Required Packages
+First, we'll install Apache HTTPD and necessary development tools.
+
+# Update the system
+sudo dnf update -y
+
+# Install Apache HTTPD and development tools
+sudo dnf install -y httpd httpd-devel gcc make wget unzip
+
+# Install additional dependencies
+sudo dnf install -y apr-devel apr-util-devel
+Subtask 1.2: Download and Compile mod_cluster
+Download the latest mod_cluster source code and compile it.
+
+# Create a working directory
+mkdir -p ~/mod_cluster_setup
+cd ~/mod_cluster_setup
+
+# Download mod_cluster source
+wget https://github.com/modcluster/mod_cluster/releases/download/2.0.5.Final/mod_cluster-2.0.5.Final-src.tar.gz
+
+# Extract the archive
+tar -xzf mod_cluster-2.0.5.Final-src.tar.gz
+cd mod_cluster-2.0.5.Final
+
+# Navigate to native directory
+cd native
+Subtask 1.3: Build mod_cluster Modules
+Compile the mod_cluster modules for Apache.
+
+# Configure the build
+./configure --with-apxs=/usr/bin/apxs
+
+# Compile the modules
+make
+
+# Install the modules
+sudo make install
+Subtask 1.4: Configure Apache HTTPD
+Create the main Apache configuration for mod_cluster.
+
+# Create mod_cluster configuration file
+sudo tee /etc/httpd/conf.d/mod_cluster.conf << 'EOF'
+# Load mod_cluster modules
+LoadModule proxy_cluster_module modules/mod_proxy_cluster.so
+LoadModule cluster_slotmem_module modules/mod_cluster_slotmem.so
+LoadModule manager_module modules/mod_manager.so
+LoadModule advertise_module modules/mod_advertise.so
+
+# Listen on port 80 for client requests
+Listen 80
+
+# Listen on port 6666 for MCMP (Mod Cluster Management Protocol)
+Listen 6666
+
+# Virtual host for load balancing
+<VirtualHost *:80>
+    ServerName loadbalancer.local
+    
+    # Enable mod_cluster manager
+    <Location /mod_cluster_manager>
+        SetHandler mod_cluster-manager
+        Require ip 127.0.0.1
+        Require ip 192.168
+        Require ip 10
+    </Location>
+    
+    # Proxy configuration
+    ProxyPreserveHost On
+    ProxyPass /mod_cluster_manager !
+    ProxyPass / balancer://mycluster/
+    ProxyPassReverse / balancer://mycluster/
+</VirtualHost>
+
+# MCMP Virtual Host for cluster communication
+<VirtualHost *:6666>
+    ServerName mcmp.local
+    
+    # Enable mod_cluster manager on MCMP port
+    <Location />
+        SetHandler mod_cluster-manager
+        Require ip 127.0.0.1
+        Require ip 192.168
+        Require ip 10
+    </Location>
+    
+    # Cluster manager configuration
+    ManagerBalancerName mycluster
+    PingTimeout 10
+    SocketTimeout 20
+    
+    # Enable advertise
+    AdvertiseFrequency 5
+    AdvertiseSecurityKey mykey
+    AdvertiseGroup 224.0.1.105:23364
+</VirtualHost>
+EOF
+Subtask 1.5: Start and Enable Apache
+Start Apache HTTPD service and enable it to start on boot.
+
+# Start Apache service
+sudo systemctl start httpd
+
+# Enable Apache to start on boot
+sudo systemctl enable httpd
+
+# Check Apache status
+sudo systemctl status httpd
+
+# Verify Apache is listening on correct ports
+sudo netstat -tlnp | grep httpd
+Task 2: Configure JBoss to Work with mod_cluster
+Subtask 2.1: Download and Install WildFly
+We'll use WildFly (the community version of JBoss) for this lab.
+
+# Create JBoss directory
+sudo mkdir -p /opt/wildfly
+cd /opt/wildfly
+
+# Download WildFly
+sudo wget https://github.com/wildfly/wildfly/releases/download/27.0.1.Final/wildfly-27.0.1.Final.tar.gz
+
+# Extract WildFly
+sudo tar -xzf wildfly-27.0.1.Final.tar.gz
+
+# Create symbolic links for easier management
+sudo ln -s wildfly-27.0.1.Final wildfly-node1
+sudo ln -s wildfly-27.0.1.Final wildfly-node2
+
+# Set ownership
+sudo chown -R $USER:$USER /opt/wildfly/
+Subtask 2.2: Configure First WildFly Instance (Node 1)
+Create configuration for the first WildFly node.
+
+# Copy standalone configuration for node 1
+cp /opt/wildfly/wildfly-node1/standalone/configuration/standalone.xml \
+   /opt/wildfly/wildfly-node1/standalone/configuration/standalone-node1.xml
+Edit the configuration file for node 1:
+
+# Edit node 1 configuration
+nano /opt/wildfly/wildfly-node1/standalone/configuration/standalone-node1.xml
+Find the <interfaces> section and modify it:
+
+<interfaces>
+    <interface name="management">
+        <inet-address value="${jboss.bind.address.management:127.0.0.1}"/>
+    </interface>
+    <interface name="public">
+        <inet-address value="${jboss.bind.address:127.0.0.1}"/>
+    </interface>
+</interfaces>
+Find the <socket-binding-group> section and ensure these ports are configured:
+
+<socket-binding-group name="standard-sockets" default-interface="public" port-offset="${jboss.socket.binding.port-offset:0}">
+    <socket-binding name="management-http" interface="management" port="${jboss.management.http.port:9990}"/>
+    <socket-binding name="management-https" interface="management" port="${jboss.management.https.port:9993}"/>
+    <socket-binding name="ajp" port="${jboss.ajp.port:8009}"/>
+    <socket-binding name="http" port="${jboss.http.port:8080}"/>
+    <socket-binding name="https" port="${jboss.https.port:8443}"/>
+    <socket-binding name="modcluster" port="0" multicast-address="${jboss.modcluster.multicast.address:224.0.1.105}" multicast-port="23364"/>
+</socket-binding-group>
+Add mod_cluster subsystem configuration. Find the <profile> section and add:
+
+<subsystem xmlns="urn:jboss:domain:modcluster:6.0">
+    <proxy name="default" advertise-socket="modcluster" listener="ajp">
+        <dynamic-load-provider>
+            <load-metric type="cpu"/>
+        </dynamic-load-provider>
+    </proxy>
+</subsystem>
+Subtask 2.3: Configure Second WildFly Instance (Node 2)
+Create configuration for the second WildFly node.
+
+# Copy configuration for node 2
+cp /opt/wildfly/wildfly-node2/standalone/configuration/standalone.xml \
+   /opt/wildfly/wildfly-node2/standalone/configuration/standalone-node2.xml
+Edit the configuration file for node 2:
+
+# Edit node 2 configuration
+nano /opt/wildfly/wildfly-node2/standalone/configuration/standalone-node2.xml
+Apply the same mod_cluster subsystem configuration as node 1, but modify the socket binding group to use different ports:
+
+<socket-binding-group name="standard-sockets" default-interface="public" port-offset="${jboss.socket.binding.port-offset:100}">
+    <socket-binding name="management-http" interface="management" port="${jboss.management.http.port:9990}"/>
+    <socket-binding name="management-https" interface="management" port="${jboss.management.https.port:9993}"/>
+    <socket-binding name="ajp" port="${jboss.ajp.port:8009}"/>
+    <socket-binding name="http" port="${jboss.http.port:8080}"/>
+    <socket-binding name="https" port="${jboss.https.port:8443}"/>
+    <socket-binding name="modcluster" port="0" multicast-address="${jboss.modcluster.multicast.address:224.0.1.105}" multicast-port="23364"/>
+</socket-binding-group>
+Subtask 2.4: Create Startup Scripts
+Create startup scripts for both WildFly instances.
+
+# Create startup script for node 1
+tee ~/start-node1.sh << 'EOF'
+#!/bin/bash
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk
+cd /opt/wildfly/wildfly-node1
+./bin/standalone.sh -c standalone-node1.xml -Djboss.node.name=node1 \
+  -Djboss.socket.binding.port-offset=0 \
+  -Djboss.bind.address=127.0.0.1 \
+  -Djboss.bind.address.management=127.0.0.1
+EOF
+
+# Create startup script for node 2
+tee ~/start-node2.sh << 'EOF'
+#!/bin/bash
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk
+cd /opt/wildfly/wildfly-node2
+./bin/standalone.sh -c standalone-node2.xml -Djboss.node.name=node2 \
+  -Djboss.socket.binding.port-offset=100 \
+  -Djboss.bind.address=127.0.0.1 \
+  -Djboss.bind.address.management=127.0.0.1
+EOF
+
+# Make scripts executable
+chmod +x ~/start-node1.sh ~/start-node2.sh
+Subtask 2.5: Install Java and Start WildFly Instances
+Install Java and start both WildFly instances.
+
+# Install Java 11
+sudo dnf install -y java-11-openjdk java-11-openjdk-devel
+
+# Start node 1 in background
+nohup ~/start-node1.sh > ~/node1.log 2>&1 &
+
+# Wait a few seconds
+sleep 10
+
+# Start node 2 in background
+nohup ~/start-node2.sh > ~/node2.log 2>&1 &
+
+# Check if both instances are running
+sleep 15
+ps aux | grep wildfly
+Task 3: Test Traffic Distribution Between Multiple JBoss Instances
+Subtask 3.1: Deploy Test Applications
+Create simple test applications to verify load balancing.
+
+# Create test application for node 1
+mkdir -p ~/test-app1
+cd ~/test-app1
+
+# Create index.jsp for node 1
+tee index.jsp << 'EOF'
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<html>
+<head>
+    <title>Node 1 - Load Balancing Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #e8f4fd; }
+        .container { max-width: 600px; margin: 50px auto; padding: 20px; 
+                    background-color: white; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .node-info { background-color: #d4edda; padding: 15px; border-radius: 5px; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🖥️ WildFly Node 1</h1>
+        <div class="node-info">
+            <h3>Server Information:</h3>
+            <p><strong>Node Name:</strong> Node 1</p>
+            <p><strong>Server Port:</strong> 8080</p>
+            <p><strong>Session ID:</strong> <%= session.getId() %></p>
+            <p><strong>Request Time:</strong> <%= new java.util.Date() %></p>
+            <p><strong>Server IP:</strong> <%= request.getLocalAddr() %></p>
+        </div>
+        <p>This request was served by <strong>WildFly Node 1</strong></p>
+        <p>Refresh the page to test load balancing!</p>
+    </div>
+</body>
+</html>
+EOF
+
+# Create WAR file for node 1
+jar -cvf testapp1.war index.jsp
+
+# Create test application for node 2
+mkdir -p ~/test-app2
+cd ~/test-app2
+
+# Create index.jsp for node 2
+tee index.jsp << 'EOF'
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<html>
+<head>
+    <title>Node 2 - Load Balancing Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #fff3cd; }
+        .container { max-width: 600px; margin: 50px auto; padding: 20px; 
+                    background-color: white; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .node-info { background-color: #ffeaa7; padding: 15px; border-radius: 5px; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🖥️ WildFly Node 2</h1>
+        <div class="node-info">
+            <h3>Server Information:</h3>
+            <p><strong>Node Name:</strong> Node 2</p>
+            <p><strong>Server Port:</strong> 8180</p>
+            <p><strong>Session ID:</strong> <%= session.getId() %></p>
+            <p><strong>Request Time:</strong> <%= new java.util.Date() %></p>
+            <p><strong>Server IP:</strong> <%= request.getLocalAddr() %></p>
+        </div>
+        <p>This request was served by <strong>WildFly Node 2</strong></p>
+        <p>Refresh the page to test load balancing!</p>
+    </div>
+</body>
+</html>
+EOF
+
+# Create WAR file for node 2
+jar -cvf testapp2.war index.jsp
+Subtask 3.2: Deploy Applications to WildFly Instances
+Deploy the test applications to both WildFly instances.
+
+# Deploy to node 1
+cp ~/test-app1/testapp1.war /opt/wildfly/wildfly-node1/standalone/deployments/testapp.war
+
+# Deploy to node 2
+cp ~/test-app2/testapp2.war /opt/wildfly/wildfly-node2/standalone/deployments/testapp.war
+
+# Wait for deployment
+sleep 10
+
+# Check deployment status
+ls -la /opt/wildfly/wildfly-node1/standalone/deployments/
+ls -la /opt/wildfly/wildfly-node2/standalone/deployments/
+Subtask 3.3: Configure Firewall
+Open necessary firewall ports for testing.
+
+# Open HTTP port
+sudo firewall-cmd --permanent --add-port=80/tcp
+
+# Open WildFly ports
+sudo firewall-cmd --permanent --add-port=8080/tcp
+sudo firewall-cmd --permanent --add-port=8180/tcp
+
+# Open management ports
+sudo firewall-cmd --permanent --add-port=9990/tcp
+sudo firewall-cmd --permanent --add-port=10090/tcp
+
+# Open mod_cluster management port
+sudo firewall-cmd --permanent --add-port=6666/tcp
+
+# Reload firewall
+sudo firewall-cmd --reload
+Subtask 3.4: Test Load Balancing
+Test the load balancing functionality.
+
+# Check mod_cluster manager status
+curl -s http://localhost:6666/mod_cluster_manager
+
+# Test direct access to both nodes
+echo "Testing Node 1 directly:"
+curl -s http://localhost:8080/testapp/ | grep "Node"
+
+echo "Testing Node 2 directly:"
+curl -s http://localhost:8180/testapp/ | grep "Node"
+
+# Test load balancing through Apache
+echo "Testing load balancing through Apache:"
+for i in {1..10}; do
+    echo "Request $i:"
+    curl -s http://localhost/testapp/ | grep "Node Name"
+    sleep 1
+done
+Subtask 3.5: Monitor Cluster Status
+Create a monitoring script to check cluster health.
+
+# Create monitoring script
+tee ~/monitor-cluster.sh << 'EOF'
+#!/bin/bash
+
+echo "=== Mod_cluster Status ==="
+echo "Timestamp: $(date)"
+echo
+
+echo "=== Apache HTTPD Status ==="
+systemctl status httpd --no-pager -l
+
+echo
+echo "=== WildFly Processes ==="
+ps aux | grep wildfly | grep -v grep
+
+echo
+echo "=== Port Status ==="
+echo "Apache HTTP (80):"
+netstat -tlnp | grep :80
+echo "Apache MCMP (6666):"
+netstat -tlnp | grep :6666
+echo "WildFly Node 1 (8080):"
+netstat -tlnp | grep :8080
+echo "WildFly Node 2 (8180):"
+netstat -tlnp | grep :8180
+
+echo
+echo "=== Cluster Manager Info ==="
+curl -s http://localhost:6666/mod_cluster_manager | grep -E "(Node|Status|Load)"
+
+echo
+echo "=== Load Balancing Test ==="
+for i in {1..5}; do
+    response=$(curl -s http://localhost/testapp/ | grep "Node Name" | sed 's/<[^>]*>//g')
+    echo "Request $i: $response"
+done
+EOF
+
+# Make script executable
+chmod +x ~/monitor-cluster.sh
+
+# Run monitoring script
+~/monitor-cluster.sh
+Subtask 3.6: Test Failover Scenarios
+Test what happens when one node fails.
+
+# Create failover test script
+tee ~/test-failover.sh << 'EOF'
+#!/bin/bash
+
+echo "=== Testing Failover Scenarios ==="
+echo
+
+echo "1. Normal operation - both nodes running:"
+for i in {1..5}; do
+    response=$(curl -s http://localhost/testapp/ 2>/dev/null | grep "Node Name" | sed 's/<[^>]*>//g' | tr -d ' ')
+    echo "Request $i: $response"
+    sleep 1
+done
+
+echo
+echo "2. Stopping Node 1..."
+# Find and kill node 1 process
+NODE1_PID=$(ps aux | grep "jboss.node.name=node1" | grep -v grep | awk '{print $2}')
+if [ ! -z "$NODE1_PID" ]; then
+    kill $NODE1_PID
+    echo "Node 1 stopped (PID: $NODE1_PID)"
+    sleep 5
+    
+    echo "Testing with Node 1 down:"
+    for i in {1..5}; do
+        response=$(curl -s http://localhost/testapp/ 2>/dev/null | grep "Node Name" | sed 's/<[^>]*>//g' | tr -d ' ')
+        echo "Request $i: $response"
+        sleep 1
+    done
+else
+    echo "Node 1 not found"
+fi
+
+echo
+echo "3. Restarting Node 1..."
+nohup ~/start-node1.sh > ~/node1-restart.log 2>&1 &
+sleep 15
+
+echo "Testing after Node 1 restart:"
+for i in {1..5}; do
+    response=$(curl -s http://localhost/testapp/ 2>/dev/null | grep "Node Name" | sed 's/<[^>]*>//g' | tr -d ' ')
+    echo "Request $i: $response"
+    sleep 1
+done
+EOF
+
+# Make script executable
+chmod +x ~/test-failover.sh
+
+# Run failover test
+~/test-failover.sh
+Troubleshooting Common Issues
+Issue 1: mod_cluster Modules Not Loading
+If Apache fails to start due to mod_cluster modules:
+
+# Check Apache error log
+sudo tail -f /var/log/httpd/error_log
+
+# Verify module files exist
+ls -la /usr/lib64/httpd/modules/mod_*cluster*
+
+# Check module syntax
+sudo httpd -t
+Issue 2: WildFly Not Connecting to mod_cluster
+If WildFly instances don't appear in cluster manager:
+
+# Check WildFly logs
+tail -f ~/node1.log | grep -i cluster
+tail -f ~/node2.log | grep -i cluster
+
+# Verify multicast is working
+sudo tcpdump -i any port 23364
+
+# Check firewall settings
+sudo firewall-cmd --list-all
+Issue 3: Load Balancing Not Working
+If requests always go to the same node:
+
+# Check cluster manager status
+curl http://localhost:6666/mod_cluster_manager
+
+# Verify both nodes are registered
+curl -s http://localhost:6666/mod_cluster_manager | grep -A 5 -B 5 "Node"
+
+# Test with different session cookies
+curl -b "JSESSIONID=test1" http://localhost/testapp/
+curl -b "JSESSIONID=test2" http://localhost/testapp/
+Performance Testing
+Load Testing Script
+Create a simple load testing script:
+
+# Create load test script
+tee ~/load-test.sh << 'EOF'
+#!/bin/bash
+
+CONCURRENT_USERS=10
+REQUESTS_PER_USER=50
+URL="http://localhost/testapp/"
+
+echo "Starting load test..."
+echo "Concurrent Users: $CONCURRENT_USERS"
+echo "Requests per User: $REQUESTS_PER_USER"
+echo "Target URL: $URL"
+echo
+
+# Function to make requests
+make_requests() {
+    local user_id=$1
+    local node_counts=()
+    
+    for ((i=1; i<=REQUESTS_PER_USER; i++)); do
+        response=$(curl -s "$URL" 2>/dev/null | grep "Node Name" | sed 's/<[^>]*>//g')
+        if [[ $response == *"Node 1"* ]]; then
+            ((node1_count++))
+        elif [[ $response == *"Node 2"* ]]; then
+            ((node2_count++))
+        fi
+    done
+    
+    echo "User $user_id completed: Node1=$node1_count, Node2=$node2_count"
+}
+
+# Initialize counters
+total_node1=0
+total_node2=0
+
+# Start concurrent users
+for ((user=1; user<=CONCURRENT_USERS; user++)); do
+    node1_count=0
+    node2_count=0
+    make_requests $user &
+done
+
+# Wait for all background jobs to complete
+wait
+
+echo
+echo "Load test completed!"
+echo "Check cluster manager for detailed statistics:"
+echo "http://localhost:6666/mod_cluster_manager"
+EOF
+
+# Make script executable
+chmod +x ~/load-test.sh
+
+# Run load test
+~/load-test.sh
+Conclusion
+In this lab, you have successfully:
+
+Installed and configured Apache HTTPD with mod_cluster - You learned how to compile and install mod_cluster modules, configure Apache to act as a load balancer, and set up the Mod Cluster Management Protocol (MCMP) for communication with application servers.
+
+Set up multiple WildFly instances - You configured two WildFly application server instances with different port offsets and enabled mod_cluster subsystem to automatically register with the Apache load balancer.
+
+Implemented automatic load balancing - You witnessed how mod_cluster automatically distributes incoming requests across available application server instances without manual configuration of backend servers.
+
+Tested failover capabilities - You verified that when one application server fails, traffic is automatically redirected to healthy instances, ensuring high availability.
+
+Monitored cluster health - You learned how to use the mod_cluster manager interface to monitor cluster status, node health, and load distribution statistics.
+
+Why This Matters:
+
+High Availability: mod_cluster provides automatic failover, ensuring your applications remain available even when individual servers fail
+Scalability: You can easily add or remove application server instances without reconfiguring the load balancer
+Performance: Intelligent load balancing based on real-time server metrics improves overall application performance
+Enterprise Ready: This setup is production-ready and commonly used in enterprise environments running JBoss/WildFly applications
+Key Concepts Learned:
+
+MCMP (Mod Cluster Management Protocol): Enables dynamic registration and health monitoring of application servers
+Session Affinity: Ensures user sessions stick to the same server when needed
+Load Metrics: CPU, memory, and connection-based load balancing algorithms
+Automatic Discovery: Application servers automatically register with the load balancer using multicast
+This knowledge prepares you for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and real-world enterprise application deployment scenarios. You now understand how to implement robust, scalable load balancing solutions using open-source technologies.

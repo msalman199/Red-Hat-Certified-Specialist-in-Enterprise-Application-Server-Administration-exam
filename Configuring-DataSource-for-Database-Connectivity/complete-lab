@@ -1,0 +1,410 @@
+Lab 15: Configuring DataSource for Database Connectivity
+Objectives
+By the end of this lab, students will be able to:
+
+Configure non-XA data sources for database connectivity in JBoss EAP
+Set up and optimize connection pooling settings for database performance
+Test database connectivity by deploying and running applications that utilize configured data sources
+Understand the difference between XA and non-XA data sources
+Troubleshoot common data source configuration issues
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Java Enterprise Edition (JEE) concepts
+Familiarity with JBoss EAP administration console
+Knowledge of SQL database concepts
+Understanding of XML configuration files
+Basic Linux command line skills
+Required Knowledge Areas:
+
+Database connectivity concepts
+JDBC driver fundamentals
+Application server administration basics
+Domain and standalone server modes in JBoss EAP
+Lab Environment Setup
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP and PostgreSQL already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+What's Pre-installed:
+
+Red Hat JBoss EAP 7.4
+PostgreSQL 13 database server
+OpenJDK 11
+Maven 3.6+
+Sample application files
+Task 1: Set Up a Non-XA Data Source in domain.xml
+Subtask 1.1: Access the JBoss EAP Management Console
+Start your lab environment by clicking the Start Lab button
+Open a terminal in your cloud machine
+Navigate to JBoss EAP directory:
+cd /opt/jboss-eap-7.4
+Start JBoss EAP in domain mode:
+./bin/domain.sh
+Open a new terminal tab and access the management CLI:
+cd /opt/jboss-eap-7.4
+./bin/jboss-cli.sh --connect
+Subtask 1.2: Prepare the Database
+Start PostgreSQL service:
+sudo systemctl start postgresql
+sudo systemctl enable postgresql
+Create a test database and user:
+sudo -u postgres psql
+Execute the following SQL commands:
+CREATE DATABASE testdb;
+CREATE USER testuser WITH PASSWORD 'testpass123';
+GRANT ALL PRIVILEGES ON DATABASE testdb TO testuser;
+\q
+Test the database connection:
+psql -h localhost -U testuser -d testdb
+Subtask 1.3: Install PostgreSQL JDBC Driver
+Download the PostgreSQL JDBC driver:
+cd /tmp
+wget https://jdbc.postgresql.org/download/postgresql-42.5.0.jar
+Install the driver as a module using CLI:
+# In the JBoss CLI console
+module add --name=org.postgresql --resources=/tmp/postgresql-42.5.0.jar --dependencies=javax.api,javax.transaction.api
+Register the JDBC driver:
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
+Subtask 1.4: Configure the Non-XA Data Source
+Create the data source using CLI:
+data-source add --name=TestDS --jndi-name=java:jboss/datasources/TestDS --driver-name=postgresql --connection-url=jdbc:postgresql://localhost:5432/testdb --user-name=testuser --password=testpass123 --profile=default
+Verify the data source was created:
+/profile=default/subsystem=datasources/data-source=TestDS:read-resource
+Enable the data source:
+data-source enable --name=TestDS --profile=default
+Subtask 1.5: Verify Configuration in domain.xml
+Open another terminal and examine the domain.xml file:
+cd /opt/jboss-eap-7.4/domain/configuration
+grep -A 10 -B 2 "TestDS" domain.xml
+The configuration should look similar to this:
+<datasource jndi-name="java:jboss/datasources/TestDS" pool-name="TestDS" enabled="true" use-java-context="true" statistics-enabled="false">
+    <connection-url>jdbc:postgresql://localhost:5432/testdb</connection-url>
+    <driver>postgresql</driver>
+    <security>
+        <user-name>testuser</user-name>
+        <password>testpass123</password>
+    </security>
+</datasource>
+Task 2: Configure Connection Pooling Settings
+Subtask 2.1: Set Basic Pool Configuration
+Configure minimum and maximum pool sizes:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=min-pool-size,value=5)
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=max-pool-size,value=20)
+Set initial pool size:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=initial-pool-size,value=5)
+Subtask 2.2: Configure Pool Validation Settings
+Enable connection validation:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=validate-on-match,value=true)
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=background-validation,value=true)
+Set validation query:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=check-valid-connection-sql,value="SELECT 1")
+Configure background validation interval:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=background-validation-millis,value=30000)
+Subtask 2.3: Set Connection Timeout Settings
+Configure blocking timeout:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=blocking-timeout-wait-millis,value=5000)
+Set idle timeout:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=idle-timeout-minutes,value=15)
+Subtask 2.4: Configure Pool Prefill and Flush Strategy
+Enable pool prefill:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=pool-prefill,value=true)
+Set flush strategy:
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=pool-flush-strategy,value=FailingConnectionOnly)
+Subtask 2.5: Verify Pool Configuration
+Display complete data source configuration:
+/profile=default/subsystem=datasources/data-source=TestDS:read-resource(recursive=true)
+Check pool statistics (enable statistics first):
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=statistics-enabled,value=true)
+/profile=default/subsystem=datasources/data-source=TestDS/statistics=pool:read-resource
+Task 3: Test Database Connectivity by Deploying an Application
+Subtask 3.1: Create a Test Database Table
+Connect to the test database:
+psql -h localhost -U testuser -d testdb
+Create a sample table:
+CREATE TABLE employees (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(100) UNIQUE NOT NULL,
+    department VARCHAR(50),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO employees (name, email, department) VALUES 
+('John Doe', 'john.doe@example.com', 'IT'),
+('Jane Smith', 'jane.smith@example.com', 'HR'),
+('Bob Johnson', 'bob.johnson@example.com', 'Finance');
+
+\q
+Subtask 3.2: Create a Simple Test Application
+Create application directory:
+mkdir -p /tmp/datasource-test-app/src/main/java/com/example
+mkdir -p /tmp/datasource-test-app/src/main/webapp/WEB-INF
+cd /tmp/datasource-test-app
+Create the Maven pom.xml file:
+cat > pom.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 
+         http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>datasource-test</artifactId>
+    <version>1.0.0</version>
+    <packaging>war</packaging>
+    
+    <properties>
+        <maven.compiler.source>11</maven.compiler.source>
+        <maven.compiler.target>11</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    
+    <dependencies>
+        <dependency>
+            <groupId>javax.servlet</groupId>
+            <artifactId>javax.servlet-api</artifactId>
+            <version>4.0.1</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>javax.annotation</groupId>
+            <artifactId>javax.annotation-api</artifactId>
+            <version>1.3.2</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+    
+    <build>
+        <finalName>datasource-test</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-war-plugin</artifactId>
+                <version>3.2.3</version>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+EOF
+Create the servlet class:
+cat > src/main/java/com/example/DatabaseTestServlet.java << 'EOF'
+package com.example;
+
+import javax.annotation.Resource;
+import javax.servlet.ServletException;
+import javax.servlet.annotation.WebServlet;
+import javax.servlet.http.HttpServlet;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+
+@WebServlet("/test-db")
+public class DatabaseTestServlet extends HttpServlet {
+    
+    @Resource(lookup = "java:jboss/datasources/TestDS")
+    private DataSource dataSource;
+    
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        response.setContentType("text/html");
+        PrintWriter out = response.getWriter();
+        
+        out.println("<html><head><title>Database Test</title></head><body>");
+        out.println("<h1>Database Connectivity Test</h1>");
+        
+        try (Connection conn = dataSource.getConnection()) {
+            out.println("<h2>Connection Status: SUCCESS</h2>");
+            out.println("<p>Database URL: " + conn.getMetaData().getURL() + "</p>");
+            out.println("<p>Database Product: " + conn.getMetaData().getDatabaseProductName() + "</p>");
+            
+            // Test query
+            String sql = "SELECT id, name, email, department FROM employees ORDER BY id";
+            try (PreparedStatement stmt = conn.prepareStatement(sql);
+                 ResultSet rs = stmt.executeQuery()) {
+                
+                out.println("<h3>Employee Data:</h3>");
+                out.println("<table border='1'>");
+                out.println("<tr><th>ID</th><th>Name</th><th>Email</th><th>Department</th></tr>");
+                
+                while (rs.next()) {
+                    out.println("<tr>");
+                    out.println("<td>" + rs.getInt("id") + "</td>");
+                    out.println("<td>" + rs.getString("name") + "</td>");
+                    out.println("<td>" + rs.getString("email") + "</td>");
+                    out.println("<td>" + rs.getString("department") + "</td>");
+                    out.println("</tr>");
+                }
+                out.println("</table>");
+            }
+            
+        } catch (SQLException e) {
+            out.println("<h2>Connection Status: FAILED</h2>");
+            out.println("<p>Error: " + e.getMessage() + "</p>");
+            e.printStackTrace();
+        }
+        
+        out.println("</body></html>");
+    }
+}
+EOF
+Create web.xml:
+cat > src/main/webapp/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee 
+         http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    
+    <display-name>DataSource Test Application</display-name>
+    
+    <welcome-file-list>
+        <welcome-file>index.html</welcome-file>
+    </welcome-file-list>
+    
+</web-app>
+EOF
+Create a simple index page:
+cat > src/main/webapp/index.html << 'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+    <title>DataSource Test Application</title>
+</head>
+<body>
+    <h1>Welcome to DataSource Test Application</h1>
+    <p><a href="test-db">Test Database Connection</a></p>
+</body>
+</html>
+EOF
+Subtask 3.3: Build and Deploy the Application
+Build the application:
+cd /tmp/datasource-test-app
+mvn clean package
+Deploy the application using CLI:
+# In the JBoss CLI console
+deploy /tmp/datasource-test-app/target/datasource-test.war --server-groups=main-server-group
+Verify deployment:
+deployment-info --name=datasource-test.war
+Subtask 3.4: Test the Application
+Start a JBoss EAP server instance (if not already running):
+# Open a new terminal
+cd /opt/jboss-eap-7.4
+./bin/domain.sh
+Test the application in a web browser or using curl:
+curl http://localhost:8080/datasource-test/
+curl http://localhost:8080/datasource-test/test-db
+Verify the output shows:
+Successful database connection
+Database metadata information
+Employee data from the test table
+Subtask 3.5: Monitor Data Source Performance
+Check data source statistics:
+# In JBoss CLI
+/profile=default/subsystem=datasources/data-source=TestDS/statistics=pool:read-resource
+/profile=default/subsystem=datasources/data-source=TestDS/statistics=jdbc:read-resource
+Test connection pool behavior:
+# Test the data source connection
+/profile=default/subsystem=datasources/data-source=TestDS:test-connection-in-pool
+Monitor active connections:
+# Check pool statistics after application usage
+/profile=default/subsystem=datasources/data-source=TestDS/statistics=pool:read-attribute(name=ActiveCount)
+/profile=default/subsystem=datasources/data-source=TestDS/statistics=pool:read-attribute(name=AvailableCount)
+Troubleshooting Common Issues
+Issue 1: JDBC Driver Not Found
+Symptoms: ClassNotFoundException for PostgreSQL driver
+
+Solution:
+
+# Verify module installation
+module list | grep postgresql
+# If missing, reinstall the module
+module remove --name=org.postgresql
+module add --name=org.postgresql --resources=/tmp/postgresql-42.5.0.jar --dependencies=javax.api,javax.transaction.api
+Issue 2: Connection Refused
+Symptoms: Connection refused to database
+
+Solution:
+
+# Check PostgreSQL status
+sudo systemctl status postgresql
+# Verify PostgreSQL is listening
+sudo netstat -tlnp | grep 5432
+# Check pg_hba.conf for authentication settings
+sudo cat /var/lib/pgsql/data/pg_hba.conf
+Issue 3: Pool Exhaustion
+Symptoms: Unable to get connection from pool
+
+Solution:
+
+# Increase pool size
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=max-pool-size,value=50)
+# Check for connection leaks in application code
+# Enable connection leak detection
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=leak-detection-flush-strategy,value=IdleConnections)
+Issue 4: Validation Failures
+Symptoms: Connection validation errors
+
+Solution:
+
+# Update validation query
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=check-valid-connection-sql,value="SELECT version()")
+# Adjust validation timing
+/profile=default/subsystem=datasources/data-source=TestDS:write-attribute(name=background-validation-millis,value=60000)
+Key Concepts Summary
+Non-XA vs XA Data Sources
+Non-XA Data Sources:
+
+Simpler configuration and better performance
+Cannot participate in distributed transactions
+Suitable for single-database applications
+Lower resource overhead
+XA Data Sources:
+
+Support distributed transactions across multiple resources
+More complex configuration
+Higher resource overhead
+Required for applications using multiple databases or JMS
+Connection Pool Best Practices
+Size Configuration:
+
+Set min-pool-size to handle baseline load
+Set max-pool-size based on database connection limits
+Monitor pool usage and adjust accordingly
+Validation Settings:
+
+Enable background validation for production
+Use lightweight validation queries
+Set appropriate validation intervals
+Timeout Configuration:
+
+Set blocking-timeout-wait-millis to prevent indefinite waits
+Configure idle-timeout-minutes to release unused connections
+Balance between performance and resource usage
+Conclusion
+In this lab, you have successfully:
+
+Configured a non-XA data source in JBoss EAP domain mode, learning how to properly set up database connectivity using PostgreSQL as the backend database.
+
+Implemented comprehensive connection pooling settings including pool sizing, validation, timeout configurations, and performance optimizations that are essential for production environments.
+
+Deployed and tested a real application that demonstrates practical usage of the configured data source, validating that the database connectivity works correctly and efficiently.
+
+Gained hands-on experience with JBoss EAP CLI commands, data source management, and troubleshooting common connectivity issues.
+
+Why This Matters:
+
+Data source configuration is a critical skill for enterprise application administrators because:
+
+Performance Impact: Proper connection pooling directly affects application performance and scalability
+Resource Management: Efficient data source configuration prevents resource exhaustion and improves system stability
+Production Readiness: Understanding validation, timeouts, and monitoring prepares you for real-world enterprise environments
+Certification Preparation: These skills are essential for the Red Hat Certified Specialist in Enterprise Application Server Administration exam
+The knowledge gained in this lab provides a solid foundation for managing database connectivity in enterprise Java applications and prepares you for more advanced topics like XA data sources, distributed transactions, and high-availability database configurations.

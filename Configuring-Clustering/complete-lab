@@ -1,0 +1,340 @@
+Lab 11: Configuring Clustering
+Objectives
+By the end of this lab, students will be able to:
+
+Understand the fundamentals of JBoss EAP clustering architecture
+Configure JGroups subsystem for cluster communication
+Set up session replication for high availability
+Configure distributed caching mechanisms
+Deploy and test applications in a clustered environment
+Verify cluster functionality and failover capabilities
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of JBoss EAP server administration
+Familiarity with domain mode configuration
+Knowledge of XML configuration files
+Understanding of Java web applications
+Experience with command-line interface operations
+Lab Environment Setup
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+Red Hat Enterprise Linux 8
+JBoss EAP 7.4 (latest stable version)
+Java OpenJDK 11
+Sample web applications for testing
+Task 1: Enable JGroups Subsystem for Clustering
+Subtask 1.1: Understanding JGroups Architecture
+JGroups is the underlying clustering technology that enables JBoss EAP nodes to communicate with each other. It provides:
+
+Reliable multicast communication
+Failure detection mechanisms
+Group membership management
+Message ordering and delivery guarantees
+Subtask 1.2: Start JBoss EAP in Domain Mode
+Navigate to the JBoss EAP directory:
+cd /opt/jboss-eap-7.4
+Start the domain controller:
+./bin/domain.sh
+Open a new terminal and start the management CLI:
+./bin/jboss-cli.sh --connect
+Subtask 1.3: Configure Domain for Clustering
+Check current domain configuration:
+/profile=ha:read-resource
+Create a new server group for clustering:
+/server-group=cluster-group:add(profile=ha,socket-binding-group=ha-sockets)
+Add servers to the cluster group:
+/host=master/server-config=server-one:add(group=cluster-group,socket-binding-port-offset=100)
+/host=master/server-config=server-two:add(group=cluster-group,socket-binding-port-offset=200)
+Subtask 1.4: Configure JGroups Subsystem
+Navigate to the JGroups subsystem configuration:
+/profile=ha/subsystem=jgroups:read-resource
+Configure the default UDP stack for cluster communication:
+/profile=ha/subsystem=jgroups/stack=udp:write-attribute(name=transport.type,value=UDP)
+/profile=ha/subsystem=jgroups/stack=udp/transport=UDP:write-attribute(name=socket-binding,value=jgroups-udp)
+Add PING protocol for member discovery:
+/profile=ha/subsystem=jgroups/stack=udp/protocol=PING:add(add-index=0)
+Configure MERGE3 protocol for partition healing:
+/profile=ha/subsystem=jgroups/stack=udp/protocol=MERGE3:add(add-index=1)
+Set the default channel:
+/profile=ha/subsystem=jgroups:write-attribute(name=default-channel,value=ee)
+Subtask 1.5: Verify JGroups Configuration
+Check the complete JGroups configuration:
+/profile=ha/subsystem=jgroups:read-resource(recursive=true)
+Restart the servers to apply changes:
+/server-group=cluster-group:restart-servers
+Task 2: Configure Session Replication and Distributed Caching
+Subtask 2.1: Understanding Session Replication
+Session replication ensures that user session data is synchronized across cluster nodes, providing:
+
+High availability - Sessions survive node failures
+Load balancing - Users can be served by any cluster node
+Seamless failover - No session data loss during node failures
+Subtask 2.2: Configure Infinispan Subsystem
+Navigate to the Infinispan subsystem:
+/profile=ha/subsystem=infinispan:read-resource
+Configure the web cache container for session replication:
+/profile=ha/subsystem=infinispan/cache-container=web:write-attribute(name=default-cache,value=repl)
+Configure replicated cache for session data:
+/profile=ha/subsystem=infinispan/cache-container=web/replicated-cache=repl:add(mode=SYNC)
+Set cache store for persistence:
+/profile=ha/subsystem=infinispan/cache-container=web/replicated-cache=repl/store=file:add
+Subtask 2.3: Configure Undertow for Session Replication
+Configure the default server for session replication:
+/profile=ha/subsystem=undertow/server=default-server/host=default-host:write-attribute(name=default-web-module,value=ROOT.war)
+Enable session replication in servlet container:
+/profile=ha/subsystem=undertow/servlet-container=default:write-attribute(name=default-session-timeout,value=30)
+Subtask 2.4: Configure Distributed Caching
+Create a distributed cache for application data:
+/profile=ha/subsystem=infinispan/cache-container=server:add(default-cache=default,jndi-name=java:jboss/infinispan/container/server)
+Add distributed cache configuration:
+/profile=ha/subsystem=infinispan/cache-container=server/distributed-cache=default:add(mode=SYNC,owners=2)
+Configure cache eviction policy:
+/profile=ha/subsystem=infinispan/cache-container=server/distributed-cache=default/component=eviction:add(strategy=LRU,max-entries=1000)
+Set cache expiration:
+/profile=ha/subsystem=infinispan/cache-container=server/distributed-cache=default/component=expiration:add(lifespan=300000)
+Subtask 2.5: Verify Caching Configuration
+Check Infinispan configuration:
+/profile=ha/subsystem=infinispan:read-resource(recursive=true)
+Reload the configuration:
+/profile=ha:reload
+Task 3: Test the Cluster by Deploying a Sample Application
+Subtask 3.1: Create a Sample Clustered Web Application
+Create application directory structure:
+mkdir -p /tmp/cluster-test-app/WEB-INF
+cd /tmp/cluster-test-app
+Create web.xml with session replication enabled:
+cat > WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    
+    <display-name>Cluster Test Application</display-name>
+    
+    <distributable/>
+    
+    <session-config>
+        <session-timeout>30</session-timeout>
+    </session-config>
+    
+</web-app>
+EOF
+Create jboss-web.xml for clustering configuration:
+cat > WEB-INF/jboss-web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<jboss-web xmlns="http://www.jboss.com/xml/ns/javaee"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="http://www.jboss.com/xml/ns/javaee
+           http://www.jboss.org/schema/jbossas/jboss-web_14_0.xsd">
+    
+    <context-root>/cluster-test</context-root>
+    <replication-config>
+        <replication-trigger>SET_AND_NON_PRIMITIVE_GET</replication-trigger>
+        <replication-granularity>SESSION</replication-granularity>
+    </replication-config>
+    
+</jboss-web>
+EOF
+Create a test JSP page:
+cat > index.jsp << 'EOF'
+<%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="java.util.*" %>
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Cluster Test Application</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .info { background-color: #e7f3ff; padding: 15px; border-radius: 5px; margin: 10px 0; }
+        .server { background-color: #f0f8ff; padding: 10px; border-left: 4px solid #007acc; }
+    </style>
+</head>
+<body>
+    <h1>JBoss EAP Cluster Test Application</h1>
+    
+    <div class="info">
+        <h3>Server Information</h3>
+        <div class="server">
+            <strong>Server Name:</strong> <%= System.getProperty("jboss.server.name") %><br>
+            <strong>Node Name:</strong> <%= System.getProperty("jboss.node.name") %><br>
+            <strong>Server Time:</strong> <%= new Date() %><br>
+        </div>
+    </div>
+    
+    <div class="info">
+        <h3>Session Information</h3>
+        <strong>Session ID:</strong> <%= session.getId() %><br>
+        <strong>Session Creation Time:</strong> <%= new Date(session.getCreationTime()) %><br>
+        <strong>Last Accessed:</strong> <%= new Date(session.getLastAccessedTime()) %><br>
+        
+        <%
+            Integer visitCount = (Integer) session.getAttribute("visitCount");
+            if (visitCount == null) {
+                visitCount = 1;
+            } else {
+                visitCount++;
+            }
+            session.setAttribute("visitCount", visitCount);
+        %>
+        <strong>Visit Count:</strong> <%= visitCount %><br>
+    </div>
+    
+    <div class="info">
+        <h3>Cluster Test Actions</h3>
+        <form method="post">
+            <input type="text" name="testData" placeholder="Enter test data" 
+                   value="<%= session.getAttribute("testData") != null ? session.getAttribute("testData") : "" %>">
+            <input type="submit" value="Store in Session">
+        </form>
+        
+        <%
+            String testData = request.getParameter("testData");
+            if (testData != null && !testData.trim().isEmpty()) {
+                session.setAttribute("testData", testData);
+                out.println("<p><strong>Data stored in session:</strong> " + testData + "</p>");
+            }
+        %>
+    </div>
+    
+    <div class="info">
+        <a href="<%= request.getRequestURI() %>">Refresh Page</a> | 
+        <a href="<%= request.getRequestURI() %>?invalidate=true">Invalidate Session</a>
+    </div>
+    
+    <%
+        if ("true".equals(request.getParameter("invalidate"))) {
+            session.invalidate();
+            response.sendRedirect(request.getRequestURI());
+        }
+    %>
+</body>
+</html>
+EOF
+Subtask 3.2: Package and Deploy the Application
+Create WAR file:
+cd /tmp
+jar -cvf cluster-test-app.war -C cluster-test-app/ .
+Deploy the application to the cluster:
+# Connect to CLI if not already connected
+/opt/jboss-eap-7.4/bin/jboss-cli.sh --connect
+
+# Deploy to server group
+deploy /tmp/cluster-test-app.war --server-groups=cluster-group
+Verify deployment:
+deployment-info --server-group=cluster-group
+Subtask 3.3: Start Cluster Servers
+Start the first server:
+/server-group=cluster-group/server=server-one:start
+Start the second server:
+/server-group=cluster-group/server=server-two:start
+Check server status:
+/server-group=cluster-group:read-attribute(name=profile)
+:read-children-names(child-type=server-group)
+Subtask 3.4: Test Cluster Functionality
+Access the application on first server:
+# Open browser or use curl
+curl -c cookies.txt http://localhost:8180/cluster-test/
+Note the session ID and server information from the response
+
+Access the same application on second server using the same session:
+
+# Use the same cookies to maintain session
+curl -b cookies.txt http://localhost:8280/cluster-test/
+Verify session replication by checking:
+Same session ID appears on both servers
+Visit count continues incrementing
+Test data persists across servers
+Subtask 3.5: Test Failover Scenario
+Create session data on server-one:
+curl -c cookies.txt -d "testData=ClusterTestData123" http://localhost:8180/cluster-test/
+Stop server-one to simulate failure:
+/server-group=cluster-group/server=server-one:stop
+Access application on server-two with same session:
+curl -b cookies.txt http://localhost:8280/cluster-test/
+Verify that:
+Session data is preserved
+Application continues to function
+No data loss occurred
+Subtask 3.6: Monitor Cluster Status
+Check cluster membership:
+/profile=ha/subsystem=jgroups/channel=ee:read-attribute(name=view)
+Monitor cache statistics:
+/profile=ha/subsystem=infinispan/cache-container=web/replicated-cache=repl:read-resource(include-runtime=true)
+View server logs for cluster events:
+tail -f /opt/jboss-eap-7.4/domain/servers/server-two/log/server.log | grep -i cluster
+Troubleshooting Common Issues
+Issue 1: Servers Not Forming Cluster
+Symptoms: Servers start but don't see each other in cluster view
+
+Solutions:
+
+Check firewall settings:
+sudo firewall-cmd --list-all
+sudo firewall-cmd --add-port=55200/udp --permanent
+sudo firewall-cmd --add-port=7600/tcp --permanent
+sudo firewall-cmd --reload
+Verify multicast is working:
+# Test multicast connectivity
+ping -c 3 230.0.0.4
+Check JGroups configuration:
+/profile=ha/subsystem=jgroups/stack=udp:read-resource(recursive=true)
+Issue 2: Session Replication Not Working
+Symptoms: Sessions not synchronized between nodes
+
+Solutions:
+
+Verify web.xml has distributable tag:
+<distributable/>
+Check Infinispan cache status:
+/profile=ha/subsystem=infinispan/cache-container=web:read-resource(include-runtime=true)
+Ensure application is deployed to all servers:
+deployment-info --server-group=cluster-group
+Issue 3: High Memory Usage
+Symptoms: Servers consuming excessive memory
+
+Solutions:
+
+Configure cache eviction:
+/profile=ha/subsystem=infinispan/cache-container=web/replicated-cache=repl/component=eviction:write-attribute(name=max-entries,value=500)
+Set JVM heap size:
+/server-group=cluster-group/jvm=default:write-attribute(name=heap-size,value=1024m)
+/server-group=cluster-group/jvm=default:write-attribute(name=max-heap-size,value=2048m)
+Verification Checklist
+Before completing the lab, verify the following:
+
+ JGroups subsystem is properly configured
+ Cluster nodes can communicate with each other
+ Session replication is working correctly
+ Distributed caching is functional
+ Application deploys successfully to all cluster nodes
+ Failover works without data loss
+ Cluster membership is properly maintained
+ Performance is acceptable under load
+Conclusion
+In this lab, you have successfully:
+
+Configured JBoss EAP clustering using JGroups for reliable cluster communication
+Set up session replication to ensure high availability of user sessions
+Implemented distributed caching for improved performance and data consistency
+Deployed and tested a clustered application to verify functionality
+Performed failover testing to ensure business continuity
+Why This Matters: Clustering is essential for enterprise applications that require:
+
+High Availability: Applications remain accessible even when individual servers fail
+Scalability: Load can be distributed across multiple servers
+Performance: Caching and load distribution improve response times
+Business Continuity: Critical applications maintain service during maintenance or failures
+These skills are fundamental for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and are crucial for managing production enterprise environments.
+
+Next Steps: Consider exploring advanced clustering topics such as:
+
+Cross-datacenter replication
+Custom cache configurations
+Load balancer integration
+Monitoring and alerting for cluster health
+Performance tuning for specific workloads

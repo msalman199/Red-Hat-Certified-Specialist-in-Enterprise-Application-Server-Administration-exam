@@ -1,0 +1,304 @@
+Lab 12: Tuning JVM Memory Settings
+Objectives
+By the end of this lab, students will be able to:
+
+• Configure JVM heap memory settings for JBoss EAP servers • Adjust garbage collection parameters for optimal performance • Modify JBoss EAP configuration files to apply memory tuning • Restart JBoss EAP services to implement memory configuration changes • Monitor and verify JVM memory settings are applied correctly • Understand the impact of memory tuning on application performance
+
+Prerequisites
+Before starting this lab, students should have:
+
+• Basic understanding of Java Virtual Machine (JVM) concepts • Familiarity with Linux command line operations • Knowledge of JBoss EAP server architecture • Understanding of XML configuration file structure • Basic system administration skills • Completed previous JBoss EAP installation and configuration labs
+
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own virtual machine or install software.
+
+Your lab environment includes: • CentOS/RHEL 8 Linux system • JBoss EAP 7.4 installed and configured • Administrative access (sudo privileges) • Text editors (vi, nano) available • Java Development Kit (JDK) 11 pre-installed
+
+Task 1: Understanding Current JVM Memory Configuration
+Subtask 1.1: Check Current JBoss EAP Installation
+First, let's verify the JBoss EAP installation and locate configuration files.
+
+Connect to your lab machine and open a terminal
+
+Check JBoss EAP installation directory:
+
+ls -la /opt/jboss-eap-7.4/
+Verify the current JBoss EAP process (if running):
+ps aux | grep jboss
+Check current Java version:
+java -version
+Subtask 1.2: Locate Configuration Files
+Navigate to the JBoss EAP directory:
+cd /opt/jboss-eap-7.4
+List the main configuration directories:
+ls -la standalone/ domain/
+Check standalone configuration files:
+ls -la standalone/configuration/
+Check domain configuration files:
+ls -la domain/configuration/
+Subtask 1.3: Review Current Memory Settings
+Check current standalone server memory settings:
+cat standalone/bin/standalone.conf | grep -E "Xms|Xmx|JAVA_OPTS"
+Check domain server memory settings:
+cat domain/bin/domain.conf | grep -E "Xms|Xmx|JAVA_OPTS"
+Create a backup of configuration files:
+sudo cp standalone/bin/standalone.conf standalone/bin/standalone.conf.backup
+sudo cp domain/bin/domain.conf domain/bin/domain.conf.backup
+Task 2: Configure JVM Heap Memory Settings
+Subtask 2.1: Edit Standalone Server Memory Configuration
+Stop JBoss EAP if it's running:
+sudo systemctl stop jboss-eap
+Edit the standalone configuration file:
+sudo vi standalone/bin/standalone.conf
+Locate the JAVA_OPTS section and modify or add the following lines:
+# JVM Heap Memory Settings
+JAVA_OPTS="$JAVA_OPTS -Xms2048m -Xmx4096m"
+
+# Additional JVM Options
+JAVA_OPTS="$JAVA_OPTS -XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m"
+JAVA_OPTS="$JAVA_OPTS -server"
+Save and exit the file (in vi: press Esc, type :wq, press Enter)
+Subtask 2.2: Configure Domain Server Memory Settings
+Edit the domain configuration file:
+sudo vi domain/bin/domain.conf
+Add or modify the following memory settings:
+# Domain Controller JVM Settings
+JAVA_OPTS="$JAVA_OPTS -Xms1024m -Xmx2048m"
+JAVA_OPTS="$JAVA_OPTS -XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m"
+
+# Process Controller Settings
+PROCESS_CONTROLLER_JAVA_OPTS="$PROCESS_CONTROLLER_JAVA_OPTS -Xms64m -Xmx512m"
+
+# Host Controller Settings
+HOST_CONTROLLER_JAVA_OPTS="$HOST_CONTROLLER_JAVA_OPTS -Xms64m -Xmx512m"
+Save and exit the file
+Subtask 2.3: Configure Server Group Memory Settings in Domain Mode
+Edit the domain.xml configuration file:
+sudo vi domain/configuration/domain.xml
+Locate the server-groups section and find the default server group:
+<server-groups>
+    <server-group name="main-server-group" profile="default">
+        <jvm name="default">
+            <heap size="2048m" max-size="4096m"/>
+            <metaspace size="256m" max-size="512m"/>
+            <jvm-options>
+                <option value="-server"/>
+                <option value="-XX:+UseG1GC"/>
+            </jvm-options>
+        </jvm>
+        <socket-binding-group ref="standard-sockets"/>
+    </server-group>
+</server-groups>
+Save and exit the file
+Task 3: Configure Garbage Collection Settings
+Subtask 3.1: Add G1 Garbage Collector Settings
+Edit the standalone configuration file again:
+sudo vi standalone/bin/standalone.conf
+Add G1 garbage collection settings:
+# G1 Garbage Collector Settings
+JAVA_OPTS="$JAVA_OPTS -XX:+UseG1GC"
+JAVA_OPTS="$JAVA_OPTS -XX:MaxGCPauseMillis=200"
+JAVA_OPTS="$JAVA_OPTS -XX:G1HeapRegionSize=16m"
+JAVA_OPTS="$JAVA_OPTS -XX:+G1UseAdaptiveIHOP"
+JAVA_OPTS="$JAVA_OPTS -XX:G1MixedGCCountTarget=8"
+Add GC logging settings:
+# GC Logging Settings
+JAVA_OPTS="$JAVA_OPTS -Xlog:gc*:$JBOSS_LOG_DIR/gc.log:time,tags"
+JAVA_OPTS="$JAVA_OPTS -XX:+UseGCLogFileRotation"
+JAVA_OPTS="$JAVA_OPTS -XX:NumberOfGCLogFiles=5"
+JAVA_OPTS="$JAVA_OPTS -XX:GCLogFileSize=10M"
+Save and exit the file
+Subtask 3.2: Configure Alternative Garbage Collectors
+Create a configuration for Parallel GC (alternative option):
+# Parallel GC Settings (Alternative to G1)
+# JAVA_OPTS="$JAVA_OPTS -XX:+UseParallelGC"
+# JAVA_OPTS="$JAVA_OPTS -XX:ParallelGCThreads=4"
+# JAVA_OPTS="$JAVA_OPTS -XX:+UseParallelOldGC"
+Create a configuration for CMS GC (legacy option):
+# CMS GC Settings (Legacy - for reference only)
+# JAVA_OPTS="$JAVA_OPTS -XX:+UseConcMarkSweepGC"
+# JAVA_OPTS="$JAVA_OPTS -XX:+CMSParallelRemarkEnabled"
+# JAVA_OPTS="$JAVA_OPTS -XX:CMSInitiatingOccupancyFraction=70"
+Subtask 3.3: Add Performance Monitoring Options
+Add JVM performance monitoring settings:
+# Performance Monitoring
+JAVA_OPTS="$JAVA_OPTS -XX:+PrintGCDetails"
+JAVA_OPTS="$JAVA_OPTS -XX:+PrintGCTimeStamps"
+JAVA_OPTS="$JAVA_OPTS -XX:+PrintGCApplicationStoppedTime"
+Add memory dump settings for troubleshooting:
+# Memory Dump Settings
+JAVA_OPTS="$JAVA_OPTS -XX:+HeapDumpOnOutOfMemoryError"
+JAVA_OPTS="$JAVA_OPTS -XX:HeapDumpPath=$JBOSS_LOG_DIR/"
+Task 4: Apply and Verify Memory Settings
+Subtask 4.1: Restart JBoss EAP Standalone Server
+Start the standalone server with new settings:
+sudo systemctl start jboss-eap
+Check the service status:
+sudo systemctl status jboss-eap
+Monitor the startup process:
+sudo tail -f /opt/jboss-eap-7.4/standalone/log/server.log
+Wait for the startup completion message:
+WFLYSRV0025: JBoss EAP 7.4.0.GA started in XXXXms
+Subtask 4.2: Verify Memory Settings Are Applied
+Check the JBoss process with memory information:
+ps aux | grep jboss | grep -E "Xms|Xmx"
+Use jps and jstat to monitor JVM:
+# Find JBoss process ID
+jps -v | grep jboss
+
+# Monitor GC activity (replace XXXX with actual PID)
+jstat -gc XXXX 5s
+Check memory usage with top:
+top -p $(pgrep -f jboss)
+Subtask 4.3: Test Domain Mode Configuration
+Stop standalone mode:
+sudo systemctl stop jboss-eap
+Start domain mode:
+sudo /opt/jboss-eap-7.4/bin/domain.sh &
+Check domain controller logs:
+tail -f /opt/jboss-eap-7.4/domain/log/host-controller.log
+Verify server instances are running:
+ps aux | grep jboss
+Subtask 4.4: Monitor Memory Usage
+Create a simple monitoring script:
+cat > monitor_jvm.sh << 'EOF'
+#!/bin/bash
+echo "JBoss EAP Memory Monitoring"
+echo "=========================="
+PID=$(pgrep -f jboss)
+if [ ! -z "$PID" ]; then
+    echo "JBoss PID: $PID"
+    echo "Memory Usage:"
+    ps -p $PID -o pid,vsz,rss,pmem,comm
+    echo ""
+    echo "JVM Statistics:"
+    jstat -gc $PID
+else
+    echo "JBoss EAP is not running"
+fi
+EOF
+Make the script executable:
+chmod +x monitor_jvm.sh
+Run the monitoring script:
+./monitor_jvm.sh
+Task 5: Performance Testing and Optimization
+Subtask 5.1: Create a Memory Load Test
+Create a simple web application for testing:
+mkdir -p /tmp/memory-test-app/WEB-INF
+Create a test servlet:
+cat > /tmp/memory-test-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    <display-name>Memory Test App</display-name>
+</web-app>
+EOF
+Create a simple JSP for memory testing:
+cat > /tmp/memory-test-app/memory-test.jsp << 'EOF'
+<%@ page import="java.util.*" %>
+<%
+    // Create some objects to consume memory
+    List<String> memoryList = new ArrayList<String>();
+    for(int i = 0; i < 10000; i++) {
+        memoryList.add("Memory test string number " + i + " with some additional text to consume more memory");
+    }
+    
+    // Get memory information
+    Runtime runtime = Runtime.getRuntime();
+    long maxMemory = runtime.maxMemory();
+    long totalMemory = runtime.totalMemory();
+    long freeMemory = runtime.freeMemory();
+    long usedMemory = totalMemory - freeMemory;
+%>
+<html>
+<head><title>JVM Memory Test</title></head>
+<body>
+    <h1>JVM Memory Information</h1>
+    <p>Max Memory: <%= maxMemory / (1024 * 1024) %> MB</p>
+    <p>Total Memory: <%= totalMemory / (1024 * 1024) %> MB</p>
+    <p>Used Memory: <%= usedMemory / (1024 * 1024) %> MB</p>
+    <p>Free Memory: <%= freeMemory / (1024 * 1024) %> MB</p>
+    <p>Created <%= memoryList.size() %> objects for testing</p>
+</body>
+</html>
+EOF
+Deploy the test application:
+cd /tmp
+tar -czf memory-test-app.war memory-test-app/
+sudo cp memory-test-app.war /opt/jboss-eap-7.4/standalone/deployments/
+Subtask 5.2: Monitor Memory During Load
+Access the test application:
+curl http://localhost:8080/memory-test-app/memory-test.jsp
+Monitor GC activity during load:
+# Run this in a separate terminal
+watch -n 2 './monitor_jvm.sh'
+Generate load with multiple requests:
+for i in {1..50}; do
+    curl -s http://localhost:8080/memory-test-app/memory-test.jsp > /dev/null
+    echo "Request $i completed"
+    sleep 1
+done
+Subtask 5.3: Analyze GC Logs
+Check GC log file:
+ls -la /opt/jboss-eap-7.4/standalone/log/gc.log*
+View recent GC activity:
+tail -50 /opt/jboss-eap-7.4/standalone/log/gc.log
+Count GC events:
+grep -c "GC(" /opt/jboss-eap-7.4/standalone/log/gc.log
+Troubleshooting Common Issues
+Issue 1: JBoss Fails to Start After Memory Changes
+Symptoms: JBoss EAP doesn't start or crashes immediately
+
+Solutions:
+
+Check if heap size exceeds available system memory:
+free -h
+Reduce heap size if necessary:
+# Edit standalone.conf and reduce Xmx value
+sudo vi standalone/bin/standalone.conf
+Check system logs for errors:
+sudo journalctl -u jboss-eap -f
+Issue 2: Out of Memory Errors
+Symptoms: OutOfMemoryError in logs
+
+Solutions:
+
+Check heap dump location:
+ls -la /opt/jboss-eap-7.4/standalone/log/*.hprof
+Increase heap size:
+# Increase Xmx value in configuration
+JAVA_OPTS="$JAVA_OPTS -Xms2048m -Xmx6144m"
+Check for memory leaks in applications
+Issue 3: Poor GC Performance
+Symptoms: Long GC pauses, frequent GC events
+
+Solutions:
+
+Switch to G1GC if using Parallel GC
+Tune G1 parameters:
+JAVA_OPTS="$JAVA_OPTS -XX:MaxGCPauseMillis=100"
+JAVA_OPTS="$JAVA_OPTS -XX:G1HeapRegionSize=32m"
+Increase heap size to reduce GC frequency
+Verification and Testing
+Final Verification Steps
+Confirm JBoss is running with correct memory settings:
+ps aux | grep jboss | grep -E "Xms|Xmx"
+Test application deployment and functionality:
+curl -I http://localhost:8080/memory-test-app/memory-test.jsp
+Verify GC logging is working:
+ls -la /opt/jboss-eap-7.4/standalone/log/gc.log*
+Check server startup time:
+grep "started in" /opt/jboss-eap-7.4/standalone/log/server.log | tail -1
+Conclusion
+In this lab, you have successfully accomplished the following:
+
+Key Achievements: • Configured JVM heap memory settings by modifying standalone.conf and domain.conf files with appropriate -Xms and -Xmx parameters • Implemented garbage collection optimization using G1GC with tuned parameters for better performance • Applied memory settings to both standalone and domain modes of JBoss EAP • Enabled comprehensive monitoring through GC logging and performance monitoring options • Tested and verified memory configurations through load testing and monitoring tools
+
+Why This Matters: Proper JVM memory tuning is critical for enterprise application performance and stability. The skills you've learned help ensure that JBoss EAP servers can handle production workloads efficiently while minimizing garbage collection overhead and preventing out-of-memory errors. These configurations form the foundation for scalable enterprise Java applications.
+
+Next Steps: • Monitor production applications with these settings • Adjust parameters based on actual application behavior • Implement automated monitoring and alerting for memory usage • Consider advanced tuning techniques for specific application requirements
+
+You now have the practical knowledge to tune JVM memory settings for optimal JBoss EAP performance in enterprise environments.

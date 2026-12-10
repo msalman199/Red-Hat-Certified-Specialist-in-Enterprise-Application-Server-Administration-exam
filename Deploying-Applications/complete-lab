@@ -1,0 +1,286 @@
+Lab 9: Deploying Applications
+Objectives
+By the end of this lab, you will be able to:
+
+Deploy a web application (WAR file) to JBoss EAP domain using CLI commands
+Verify deployment status through the JBoss EAP web console
+Monitor and troubleshoot deployment issues using log files
+Understand the deployment lifecycle in JBoss EAP domain mode
+Navigate the JBoss EAP management interface effectively
+Prerequisites
+Before starting this lab, you should have:
+
+Basic understanding of Java web applications and WAR files
+Familiarity with Linux command line operations
+Knowledge of JBoss EAP architecture and domain mode concepts
+Understanding of basic networking concepts (ports, URLs)
+Previous experience with JBoss EAP management console (recommended)
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed and configured in domain mode. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS/RHEL 8 Linux system
+JBoss EAP 7.4 configured in domain mode
+Sample WAR application for deployment
+Pre-configured domain controller and host controller
+All necessary network configurations
+Task 1: Deploy a WAR File Using CLI Command
+Subtask 1.1: Access the Lab Environment and Verify JBoss EAP Status
+Connect to your lab machine using the provided credentials
+
+Open a terminal and switch to the JBoss EAP user:
+
+sudo su - jboss
+Navigate to the JBoss EAP directory:
+
+cd /opt/jboss-eap-7.4
+Verify JBoss EAP domain is running:
+
+ps aux | grep java | grep domain
+Check if domain controller is accessible:
+
+netstat -tlnp | grep 9990
+Subtask 1.2: Prepare the Sample Application
+Create a sample WAR file for deployment (if not already present):
+
+cd /opt/jboss-eap-7.4/standalone/deployments
+ls -la *.war
+If no WAR file exists, download a sample application:
+
+wget https://github.com/jboss-developer/jboss-eap-quickstarts/raw/7.4.x/helloworld/target/helloworld.war -O /tmp/helloworld.war
+Verify the WAR file:
+
+file /tmp/helloworld.war
+ls -lh /tmp/helloworld.war
+Subtask 1.3: Connect to JBoss EAP CLI
+Start the JBoss EAP CLI:
+
+cd /opt/jboss-eap-7.4/bin
+./jboss-cli.sh
+Connect to the domain controller:
+
+connect localhost:9990
+Verify connection status:
+
+:whoami
+List available server groups:
+
+/server-group=*:read-resource
+Subtask 1.4: Deploy the WAR File Using CLI
+Deploy the application to all server groups:
+
+deploy /tmp/helloworld.war --all-server-groups
+Alternative: Deploy to a specific server group:
+
+deploy /tmp/helloworld.war --server-groups=main-server-group
+Verify deployment command execution:
+
+deployment-info
+Check deployment status:
+
+/deployment=helloworld.war:read-resource
+List all deployments:
+
+/deployment=*:read-resource(attributes-only=true)
+Task 2: Verify Deployment Status Using Web Console
+Subtask 2.1: Access the JBoss EAP Web Console
+Open a web browser in your lab environment
+
+Navigate to the management console:
+
+http://localhost:9990/console
+Login with management credentials:
+
+Username: admin
+Password: admin123 (or as provided in your lab environment)
+Verify successful login by checking the dashboard
+
+Subtask 2.2: Navigate to Deployments Section
+Click on the "Deployments" tab in the main navigation
+Select "Content Repository" from the left sidebar
+Locate your deployed application (helloworld.war) in the list
+Note the deployment status indicators:
+Green checkmark indicates successful deployment
+Red X indicates deployment failure
+Yellow warning indicates partial deployment
+Subtask 2.3: Examine Deployment Details
+Click on the helloworld.war deployment to view details
+
+Review the deployment information:
+
+Deployment name
+Runtime name
+Enabled status
+Server groups assigned
+Check server group assignments:
+
+Navigate to "Server Groups" section
+Select "main-server-group"
+Verify the application appears in the deployments list
+Verify application accessibility:
+
+curl http://localhost:8080/helloworld/
+Subtask 2.4: Test Application Functionality
+Access the application through browser:
+
+http://localhost:8080/helloworld/
+Verify application response:
+
+Check for proper HTML content
+Ensure no error messages appear
+Confirm application loads completely
+Test application endpoints (if applicable):
+
+curl -v http://localhost:8080/helloworld/HelloWorld
+Task 3: Check Logs for Deployment Errors or Issues
+Subtask 3.1: Locate and Access Log Files
+Navigate to the log directory:
+
+cd /opt/jboss-eap-7.4/domain/log
+List available log files:
+
+ls -la *.log
+Identify key log files:
+
+host-controller.log - Host controller operations
+process-controller.log - Process management
+server.log - Server instance logs
+Subtask 3.2: Examine Domain Controller Logs
+Check host controller logs for deployment activities:
+
+tail -f host-controller.log
+Search for deployment-related entries:
+
+grep -i "helloworld" host-controller.log
+Look for deployment success messages:
+
+grep -i "deployed" host-controller.log | tail -10
+Check for any error messages:
+
+grep -i "error\|exception\|failed" host-controller.log | tail -10
+Subtask 3.3: Review Server Instance Logs
+Navigate to server-specific log directory:
+
+cd /opt/jboss-eap-7.4/domain/servers/server-one/log
+Examine server log for deployment details:
+
+tail -50 server.log
+Search for application-specific log entries:
+
+grep -i "helloworld" server.log
+Check application startup sequence:
+
+grep -A 5 -B 5 "helloworld.war" server.log
+Subtask 3.4: Monitor Real-time Log Activity
+Open multiple terminal windows for real-time monitoring
+
+In terminal 1, monitor host controller logs:
+
+tail -f /opt/jboss-eap-7.4/domain/log/host-controller.log
+In terminal 2, monitor server logs:
+
+tail -f /opt/jboss-eap-7.4/domain/servers/server-one/log/server.log
+Perform a redeployment to observe log activity:
+
+# In CLI
+undeploy helloworld.war --all-server-groups
+deploy /tmp/helloworld.war --all-server-groups
+Observe log entries in both monitoring terminals
+
+Subtask 3.5: Troubleshoot Common Deployment Issues
+Check for port conflicts:
+
+netstat -tlnp | grep :8080
+Verify file permissions:
+
+ls -la /tmp/helloworld.war
+Check disk space availability:
+
+df -h /opt/jboss-eap-7.4/
+Examine JVM memory usage:
+
+ps aux | grep java | grep domain
+Review deployment scanner configuration (if using standalone mode):
+
+# In CLI
+/subsystem=deployment-scanner/scanner=default:read-resource
+Advanced Deployment Operations
+Managing Deployment Lifecycle
+Enable/Disable deployments:
+
+# In CLI
+/server-group=main-server-group/deployment=helloworld.war:write-attribute(name=enabled,value=false)
+/server-group=main-server-group/deployment=helloworld.war:write-attribute(name=enabled,value=true)
+Redeploy applications:
+
+# In CLI
+/server-group=main-server-group/deployment=helloworld.war:redeploy
+Remove deployments:
+
+# In CLI
+undeploy helloworld.war --all-server-groups
+/deployment=helloworld.war:remove
+Deployment with Custom Runtime Names
+Deploy with custom runtime name:
+
+deploy /tmp/helloworld.war --name=myapp.war --runtime-name=myapp.war --all-server-groups
+Verify custom deployment:
+
+deployment-info --name=myapp.war
+Troubleshooting Common Issues
+Issue 1: Deployment Fails with ClassNotFoundException
+Symptoms: Application fails to start, ClassNotFoundException in logs
+
+Solution:
+
+Check WAR file integrity
+Verify all required dependencies are included
+Review module dependencies in jboss-deployment-structure.xml
+Issue 2: Port Already in Use
+Symptoms: Server fails to start, port binding errors
+
+Solution:
+
+Check for conflicting processes:
+netstat -tlnp | grep 8080
+Kill conflicting processes or change port configuration
+Issue 3: Insufficient Permissions
+Symptoms: Deployment fails with permission denied errors
+
+Solution:
+
+Verify file ownership:
+chown jboss:jboss /tmp/helloworld.war
+Check directory permissions:
+chmod 755 /opt/jboss-eap-7.4/domain/deployments/
+Issue 4: Memory Issues
+Symptoms: OutOfMemoryError in logs, slow deployment
+
+Solution:
+
+Increase JVM heap size in domain configuration
+Monitor memory usage during deployment
+Consider application optimization
+Conclusion
+In this lab, you have successfully accomplished the following key tasks:
+
+What You Learned:
+
+CLI Deployment Mastery: You deployed a WAR file using JBoss EAP CLI commands, understanding the deploy command syntax and server group targeting
+Web Console Navigation: You verified deployment status through the management web console, learning to navigate the deployments interface effectively
+Log Analysis Skills: You examined various log files to monitor deployment activities and troubleshoot potential issues
+Deployment Lifecycle Management: You gained hands-on experience with the complete deployment process from initial deployment to verification
+Why This Matters:
+
+Production Readiness: These skills are essential for managing enterprise applications in production JBoss EAP environments
+Troubleshooting Capability: Understanding log analysis helps you quickly identify and resolve deployment issues
+Certification Preparation: This lab directly supports Red Hat Certified Specialist in Enterprise Application Server Administration exam objectives
+Real-World Application: The techniques learned here are used daily by enterprise application administrators
+Next Steps:
+
+Practice deploying different types of applications (EAR files, exploded deployments)
+Explore advanced deployment configurations and custom deployment descriptors
+Learn about rolling deployments and zero-downtime deployment strategies
+Study clustering and load balancing configurations for deployed applications
+You now have the foundational skills needed to deploy and manage applications in JBoss EAP domain environments, a critical competency for enterprise Java application administration.

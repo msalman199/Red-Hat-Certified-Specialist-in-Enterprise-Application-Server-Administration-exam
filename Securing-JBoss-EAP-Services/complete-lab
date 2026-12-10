@@ -1,0 +1,396 @@
+Lab 14: Securing JBoss EAP Services
+Objectives
+By the end of this lab, students will be able to:
+
+Configure and implement security domains in JBoss EAP with LDAP integration
+Enable SSL/TLS encryption for application endpoints and management interfaces
+Create and manage SSL certificates for secure communications
+Test and validate security configurations using HTTPS connections
+Understand the relationship between security domains, authentication, and authorization
+Troubleshoot common SSL and security domain configuration issues
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Linux command line operations
+Familiarity with JBoss EAP server administration concepts
+Knowledge of SSL/TLS fundamentals and certificate management
+Understanding of LDAP directory services concepts
+Experience with XML configuration file editing
+Basic networking knowledge including ports and protocols
+Lab Environment Setup
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS 8 or RHEL 8 virtual machine
+JBoss EAP 7.4 pre-installed
+OpenLDAP server configured and running
+Required development tools and utilities
+Task 1: Set up a Security Domain with LDAP Integration
+Subtask 1.1: Verify LDAP Server Configuration
+First, let's verify that the OpenLDAP server is running and accessible.
+
+Check LDAP service status:
+sudo systemctl status slapd
+Verify LDAP connectivity:
+ldapsearch -x -H ldap://localhost:389 -b "dc=example,dc=com" -D "cn=admin,dc=example,dc=com" -W
+View existing LDAP entries:
+ldapsearch -x -H ldap://localhost:389 -b "dc=example,dc=com" -s sub "(objectclass=*)"
+Subtask 1.2: Create LDAP Test Users
+Create test users in LDAP for authentication testing.
+
+Create an LDIF file for test users:
+cat > /tmp/test-users.ldif << 'EOF'
+dn: ou=people,dc=example,dc=com
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=com
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=appuser,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: appuser
+sn: User
+uid: appuser
+uidNumber: 1001
+gidNumber: 1001
+homeDirectory: /home/appuser
+userPassword: {SSHA}password123
+
+dn: cn=admin,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: admin
+sn: Administrator
+uid: admin
+uidNumber: 1002
+gidNumber: 1002
+homeDirectory: /home/admin
+userPassword: {SSHA}admin123
+
+dn: cn=users,ou=groups,dc=example,dc=com
+objectClass: groupOfNames
+cn: users
+member: cn=appuser,ou=people,dc=example,dc=com
+
+dn: cn=administrators,ou=groups,dc=example,dc=com
+objectClass: groupOfNames
+cn: administrators
+member: cn=admin,ou=people,dc=example,dc=com
+EOF
+Add the test users to LDAP:
+ldapadd -x -H ldap://localhost:389 -D "cn=admin,dc=example,dc=com" -W -f /tmp/test-users.ldif
+Subtask 1.3: Configure JBoss EAP Security Domain
+Now we'll configure JBoss EAP to use LDAP for authentication.
+
+Start JBoss EAP server:
+cd /opt/jboss-eap-7.4/bin
+./standalone.sh -b 0.0.0.0 &
+Wait for server startup and connect to CLI:
+sleep 30
+./jboss-cli.sh --connect
+Create the LDAP security domain:
+# In JBoss CLI
+/subsystem=security/security-domain=ldap-domain:add
+
+/subsystem=security/security-domain=ldap-domain/authentication=classic:add
+
+/subsystem=security/security-domain=ldap-domain/authentication=classic/login-module=LdapExtended:add(code=LdapExtended,flag=required,module-options={"java.naming.factory.initial"=>"com.sun.jndi.ldap.LdapCtxFactory","java.naming.provider.url"=>"ldap://localhost:389","java.naming.security.authentication"=>"simple","bindDN"=>"cn=admin,dc=example,dc=com","bindCredential"=>"admin123","baseCtxDN"=>"ou=people,dc=example,dc=com","baseFilter"=>"(uid={0})","rolesCtxDN"=>"ou=groups,dc=example,dc=com","roleFilter"=>"(member={1})","roleAttributeID"=>"cn","roleRecursion"=>16})
+Verify the security domain configuration:
+/subsystem=security/security-domain=ldap-domain:read-resource(recursive=true)
+Exit CLI:
+quit
+Subtask 1.4: Create a Test Web Application
+Create a simple web application to test the security domain.
+
+Create application directory structure:
+mkdir -p /tmp/secure-app/WEB-INF
+Create web.xml with security constraints:
+cat > /tmp/secure-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    
+    <display-name>Secure Web Application</display-name>
+    
+    <security-constraint>
+        <web-resource-collection>
+            <web-resource-name>Secure Area</web-resource-name>
+            <url-pattern>/secure/*</url-pattern>
+            <http-method>GET</http-method>
+            <http-method>POST</http-method>
+        </web-resource-collection>
+        <auth-constraint>
+            <role-name>users</role-name>
+            <role-name>administrators</role-name>
+        </auth-constraint>
+    </security-constraint>
+    
+    <login-config>
+        <auth-method>BASIC</auth-method>
+        <realm-name>LDAP Authentication</realm-name>
+    </login-config>
+    
+    <security-role>
+        <role-name>users</role-name>
+    </security-role>
+    <security-role>
+        <role-name>administrators</role-name>
+    </security-role>
+</web-app>
+EOF
+Create jboss-web.xml to specify security domain:
+cat > /tmp/secure-app/WEB-INF/jboss-web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<jboss-web>
+    <security-domain>ldap-domain</security-domain>
+</jboss-web>
+EOF
+Create test pages:
+cat > /tmp/secure-app/index.html << 'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Secure Application</title>
+</head>
+<body>
+    <h1>Welcome to Secure Application</h1>
+    <p>This is the public area.</p>
+    <a href="secure/protected.html">Access Secure Area</a>
+</body>
+</html>
+EOF
+
+mkdir -p /tmp/secure-app/secure
+cat > /tmp/secure-app/secure/protected.html << 'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Protected Area</title>
+</head>
+<body>
+    <h1>Protected Area</h1>
+    <p>You have successfully authenticated via LDAP!</p>
+    <p>This content is only accessible to authenticated users.</p>
+</body>
+</html>
+EOF
+Package and deploy the application:
+cd /tmp/secure-app
+jar -cvf ../secure-app.war *
+cp /tmp/secure-app.war /opt/jboss-eap-7.4/standalone/deployments/
+Task 2: Enable SSL for Application Endpoints
+Subtask 2.1: Generate SSL Certificates
+Create SSL certificates for secure communications.
+
+Create a keystore directory:
+mkdir -p /opt/jboss-eap-7.4/standalone/configuration/keystores
+cd /opt/jboss-eap-7.4/standalone/configuration/keystores
+Generate a private key and certificate:
+keytool -genkeypair -alias server -keyalg RSA -keysize 2048 -validity 365 \
+  -keystore server.keystore -storepass changeit -keypass changeit \
+  -dname "CN=localhost,OU=IT,O=Example Corp,L=City,ST=State,C=US"
+Create a truststore:
+keytool -export -alias server -keystore server.keystore -storepass changeit \
+  -file server.crt
+
+keytool -import -alias server -file server.crt -keystore server.truststore \
+  -storepass changeit -noreply
+Verify certificate creation:
+keytool -list -keystore server.keystore -storepass changeit
+Subtask 2.2: Configure SSL in JBoss EAP
+Configure JBoss EAP to use SSL certificates.
+
+Connect to JBoss CLI:
+cd /opt/jboss-eap-7.4/bin
+./jboss-cli.sh --connect
+Configure SSL context:
+# Create key manager
+/subsystem=elytron/key-store=server-key-store:add(path=keystores/server.keystore,relative-to=jboss.server.config.dir,credential-reference={clear-text=changeit},type=JKS)
+
+/subsystem=elytron/key-manager=server-key-manager:add(key-store=server-key-store,credential-reference={clear-text=changeit})
+
+# Create trust manager
+/subsystem=elytron/key-store=server-trust-store:add(path=keystores/server.truststore,relative-to=jboss.server.config.dir,credential-reference={clear-text=changeit},type=JKS)
+
+/subsystem=elytron/trust-manager=server-trust-manager:add(key-store=server-trust-store)
+
+# Create SSL context
+/subsystem=elytron/server-ssl-context=server-ssl-context:add(key-manager=server-key-manager,trust-manager=server-trust-manager,protocols=["TLSv1.2","TLSv1.3"])
+Configure HTTPS listener:
+# Add HTTPS socket binding
+/socket-binding-group=standard-sockets/socket-binding=https:add(port=8443)
+
+# Configure HTTPS listener in Undertow
+/subsystem=undertow/server=default-server/https-listener=https:add(socket-binding=https,ssl-context=server-ssl-context,enable-http2=true)
+Configure management interface SSL:
+# Add management HTTPS socket binding
+/socket-binding-group=standard-sockets/socket-binding=management-https:add(port=9993)
+
+# Configure management HTTPS interface
+/core-service=management/management-interface=http-interface:write-attribute(name=ssl-context,value=server-ssl-context)
+/core-service=management/management-interface=http-interface:write-attribute(name=secure-socket-binding,value=management-https)
+Reload the server configuration:
+reload
+Exit CLI:
+quit
+Subtask 2.3: Configure Security Domain for Management Interface
+Secure the management interface with authentication.
+
+Reconnect to CLI:
+./jboss-cli.sh --connect
+Create management user:
+# Exit CLI first
+quit
+Add management user using script:
+./add-user.sh
+# Follow prompts:
+# - Select 'a' for Management User
+# - Username: admin
+# - Password: Admin123!
+# - Groups: (leave empty)
+# - Is this user going to be used for one AS process: no
+Reconnect and configure management security:
+./jboss-cli.sh --connect
+
+# Configure management security realm to use LDAP
+/core-service=management/security-realm=LDAPRealm:add
+
+/core-service=management/security-realm=LDAPRealm/authentication=ldap:add(connection=ldap-connection,base-dn="ou=people,dc=example,dc=com",username-attribute=uid)
+
+/core-service=management/security-realm=LDAPRealm/server-identity=ssl:add(keystore-path=keystores/server.keystore,keystore-relative-to=jboss.server.config.dir,keystore-password=changeit)
+
+# Create LDAP outbound connection
+/socket-binding-group=standard-sockets/remote-destination-outbound-socket-binding=ldap-socket:add(host=localhost,port=389)
+
+/subsystem=remoting/remote-outbound-connection=ldap-connection:add(outbound-socket-binding-ref=ldap-socket)
+Task 3: Test Security by Accessing Services over HTTPS
+Subtask 3.1: Test HTTPS Web Application Access
+Test the secure web application with LDAP authentication.
+
+Verify server is running with HTTPS:
+netstat -tlnp | grep :8443
+netstat -tlnp | grep :9993
+Test HTTP to HTTPS redirect (if configured):
+curl -I http://localhost:8080/secure-app/
+Test HTTPS access without authentication:
+curl -k https://localhost:8443/secure-app/
+Test protected area with LDAP authentication:
+# This should prompt for authentication
+curl -k -u appuser:password123 https://localhost:8443/secure-app/secure/protected.html
+Test with invalid credentials:
+curl -k -u appuser:wrongpassword https://localhost:8443/secure-app/secure/protected.html
+Subtask 3.2: Test Management Interface Security
+Test the secured management interface.
+
+Test HTTPS management console access:
+curl -k https://localhost:9993/console/
+Test management CLI over HTTPS:
+./jboss-cli.sh --connect --controller=https-remoting://localhost:9993
+# Use credentials: admin / Admin123!
+Verify SSL certificate information:
+openssl s_client -connect localhost:8443 -servername localhost < /dev/null 2>/dev/null | openssl x509 -text -noout
+Subtask 3.3: Browser Testing
+Test the application using a web browser.
+
+Access the application via browser:
+
+Open a web browser
+Navigate to: https://localhost:8443/secure-app/
+Accept the self-signed certificate warning
+Click on "Access Secure Area"
+Enter LDAP credentials:
+Username: appuser
+Password: password123
+Test management console:
+
+Navigate to: https://localhost:9993/console/
+Accept certificate warning
+Login with management credentials:
+Username: admin
+Password: Admin123!
+Subtask 3.4: Verify Security Configuration
+Validate that security is properly configured.
+
+Check security domain status:
+./jboss-cli.sh --connect
+/subsystem=security/security-domain=ldap-domain:read-resource(recursive=true)
+Verify SSL context configuration:
+/subsystem=elytron/server-ssl-context=server-ssl-context:read-resource(recursive=true)
+Check HTTPS listeners:
+/subsystem=undertow/server=default-server/https-listener=https:read-resource
+Test LDAP connectivity from JBoss:
+# Create a test script to verify LDAP connection
+cat > /tmp/test-ldap.sh << 'EOF'
+#!/bin/bash
+echo "Testing LDAP connectivity..."
+ldapsearch -x -H ldap://localhost:389 -D "cn=admin,dc=example,dc=com" -w admin123 -b "ou=people,dc=example,dc=com" "(uid=appuser)"
+EOF
+
+chmod +x /tmp/test-ldap.sh
+/tmp/test-ldap.sh
+Troubleshooting Common Issues
+SSL Certificate Issues
+Certificate not trusted error:
+# Add certificate to Java truststore
+keytool -import -alias jboss-server -file /opt/jboss-eap-7.4/standalone/configuration/keystores/server.crt -keystore $JAVA_HOME/lib/security/cacerts -storepass changeit
+Check certificate validity:
+keytool -list -v -keystore /opt/jboss-eap-7.4/standalone/configuration/keystores/server.keystore -storepass changeit
+LDAP Connection Issues
+Test LDAP server connectivity:
+telnet localhost 389
+Check LDAP logs:
+sudo journalctl -u slapd -f
+Verify LDAP user exists:
+ldapsearch -x -H ldap://localhost:389 -D "cn=admin,dc=example,dc=com" -w admin123 -b "ou=people,dc=example,dc=com" "(uid=appuser)"
+JBoss EAP Configuration Issues
+Check server logs:
+tail -f /opt/jboss-eap-7.4/standalone/log/server.log
+Verify port bindings:
+netstat -tlnp | grep java
+Test configuration syntax:
+./jboss-cli.sh --file=/path/to/config/script.cli --offline
+Security Best Practices
+Certificate Management
+Use strong passwords for keystores and certificates
+Regularly rotate certificates before expiration
+Use proper certificate authorities in production environments
+Implement certificate monitoring and alerting
+LDAP Security
+Use secure LDAP (LDAPS) in production environments
+Implement proper access controls in LDAP directory
+Use service accounts with minimal required privileges
+Enable LDAP audit logging for security monitoring
+JBoss EAP Security
+Disable unused connectors and services
+Implement proper role-based access control
+Use strong authentication mechanisms
+Enable security audit logging
+Regularly update JBoss EAP to latest security patches
+Conclusion
+In this lab, you have successfully:
+
+Configured LDAP integration with JBoss EAP security domains, enabling centralized authentication for enterprise applications
+Implemented SSL/TLS encryption for both application endpoints and management interfaces, ensuring secure communication channels
+Created and deployed a secure web application that demonstrates real-world security implementation patterns
+Tested comprehensive security configurations including HTTPS access, LDAP authentication, and management interface security
+Why This Matters:
+
+Enterprise Security: LDAP integration provides centralized user management and authentication, essential for enterprise environments
+Data Protection: SSL/TLS encryption protects sensitive data in transit, meeting compliance requirements and security standards
+Access Control: Security domains enable fine-grained access control and role-based authorization
+Production Readiness: These configurations are fundamental for deploying JBoss EAP applications in production environments
+Key Skills Developed:
+
+Security domain configuration and LDAP integration
+SSL certificate generation and management
+HTTPS listener configuration in JBoss EAP
+Security testing and validation techniques
+Troubleshooting security-related issues
+These security implementations form the foundation for enterprise-grade JBoss EAP deployments and are essential skills for the Red Hat Certified Specialist in Enterprise Application Server Administration certification.

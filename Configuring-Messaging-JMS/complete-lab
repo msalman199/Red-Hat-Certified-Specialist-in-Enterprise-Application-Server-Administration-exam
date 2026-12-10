@@ -1,0 +1,307 @@
+Lab 13: Configuring Messaging (JMS)
+Objectives
+By the end of this lab, you will be able to:
+
+Configure JMS queues and topics in JBoss EAP for application communication
+Edit standalone.xml or domain.xml configuration files to define JMS resources
+Create and manage JMS queues and topics using the JBoss CLI
+Verify JMS functionality by sending and receiving messages
+Understand the difference between JMS queues and topics
+Troubleshoot common JMS configuration issues
+Prerequisites
+Before starting this lab, you should have:
+
+Basic understanding of Java Enterprise Edition (JEE) concepts
+Familiarity with JBoss EAP server administration
+Knowledge of XML configuration files
+Basic command-line interface experience
+Understanding of messaging concepts (queues vs topics)
+Required Knowledge Level: Intermediate Linux and Java application server administration
+
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+Red Hat Enterprise Linux 8
+JBoss EAP 7.4 (pre-installed)
+Java Development Kit (JDK) 11
+Administrative access to the system
+Task 1: Understanding JMS Configuration in JBoss EAP
+Subtask 1.1: Explore the Current JMS Configuration
+First, let's examine the existing JMS configuration in your JBoss EAP installation.
+
+Start the JBoss EAP server in standalone mode:
+cd /opt/jboss-eap-7.4/bin
+./standalone.sh
+Open a new terminal (keep the server running) and navigate to the JBoss CLI:
+cd /opt/jboss-eap-7.4/bin
+./jboss-cli.sh --connect
+Check the current messaging subsystem configuration:
+/subsystem=messaging-activemq:read-resource(recursive=true)
+View the default server configuration:
+/subsystem=messaging-activemq/server=default:read-resource
+Subtask 1.2: Examine the Configuration Files
+Open the standalone.xml file to understand the current configuration:
+# In a new terminal
+cd /opt/jboss-eap-7.4/standalone/configuration
+less standalone.xml
+Search for the messaging-activemq subsystem (press / in less and type):
+messaging-activemq
+Note the key elements:
+Server definition: The default messaging server
+Connection factories: For creating JMS connections
+Destinations: Existing queues and topics
+Task 2: Configure JMS Resources Using Configuration Files
+Subtask 2.1: Backup the Current Configuration
+Before making changes, always create a backup:
+
+cd /opt/jboss-eap-7.4/standalone/configuration
+cp standalone.xml standalone.xml.backup
+Subtask 2.2: Add JMS Queue Configuration to standalone.xml
+Stop the JBoss EAP server (Ctrl+C in the server terminal)
+
+Edit the standalone.xml file:
+
+vi standalone.xml
+Locate the messaging-activemq subsystem and find the <server name="default"> section
+
+Add the following JMS queue configuration within the <jms-destinations> element:
+
+<jms-queue name="OrderQueue" entries="java:jboss/exported/jms/queue/OrderQueue java:/jms/queue/OrderQueue"/>
+<jms-queue name="PaymentQueue" entries="java:jboss/exported/jms/queue/PaymentQueue java:/jms/queue/PaymentQueue"/>
+Subtask 2.3: Add JMS Topic Configuration
+Add the following JMS topic configuration within the same <jms-destinations> element:
+<jms-topic name="NotificationTopic" entries="java:jboss/exported/jms/topic/NotificationTopic java:/jms/topic/NotificationTopic"/>
+<jms-topic name="AuditTopic" entries="java:jboss/exported/jms/topic/AuditTopic java:/jms/topic/AuditTopic"/>
+Save and exit the file (:wq in vi)
+Subtask 2.4: Verify Configuration Syntax
+Start the server to verify the configuration is valid:
+cd /opt/jboss-eap-7.4/bin
+./standalone.sh
+Check the server logs for any configuration errors:
+# In another terminal
+tail -f /opt/jboss-eap-7.4/standalone/log/server.log
+Task 3: Create JMS Resources Using CLI
+Subtask 3.1: Connect to JBoss CLI
+Open the JBoss CLI (with server running):
+cd /opt/jboss-eap-7.4/bin
+./jboss-cli.sh --connect
+Subtask 3.2: Create JMS Queues Using CLI
+Create a new JMS queue for customer orders:
+jms-queue add --queue-address=CustomerOrderQueue --entries=["java:jboss/exported/jms/queue/CustomerOrderQueue","java:/jms/queue/CustomerOrderQueue"]
+Create a JMS queue for inventory updates:
+jms-queue add --queue-address=InventoryQueue --entries=["java:jboss/exported/jms/queue/InventoryQueue","java:/jms/queue/InventoryQueue"]
+Verify the queues were created:
+/subsystem=messaging-activemq/server=default/jms-queue=CustomerOrderQueue:read-resource
+/subsystem=messaging-activemq/server=default/jms-queue=InventoryQueue:read-resource
+Subtask 3.3: Create JMS Topics Using CLI
+Create a JMS topic for system alerts:
+jms-topic add --topic-address=SystemAlertTopic --entries=["java:jboss/exported/jms/topic/SystemAlertTopic","java:/jms/topic/SystemAlertTopic"]
+Create a JMS topic for user activity:
+jms-topic add --topic-address=UserActivityTopic --entries=["java:jboss/exported/jms/topic/UserActivityTopic","java:/jms/topic/UserActivityTopic"]
+List all JMS destinations:
+/subsystem=messaging-activemq/server=default:read-children-names(child-type=jms-queue)
+/subsystem=messaging-activemq/server=default:read-children-names(child-type=jms-topic)
+Subtask 3.4: Configure Connection Factory Settings
+View the default connection factory:
+/subsystem=messaging-activemq/server=default/connection-factory=InVmConnectionFactory:read-resource
+Create a custom connection factory:
+/subsystem=messaging-activemq/server=default/connection-factory=CustomConnectionFactory:add(entries=["java:jboss/exported/jms/CustomConnectionFactory","java:/jms/CustomConnectionFactory"],connectors=["in-vm"])
+Task 4: Verify JMS Functionality
+Subtask 4.1: Create a Simple JMS Test Application
+Create a directory for test files:
+mkdir -p /opt/jms-test
+cd /opt/jms-test
+Create a simple JMS message producer (MessageProducer.java):
+import javax.jms.*;
+import javax.naming.Context;
+import javax.naming.InitialContext;
+import java.util.Properties;
+
+public class MessageProducer {
+    public static void main(String[] args) throws Exception {
+        Properties props = new Properties();
+        props.put(Context.INITIAL_CONTEXT_FACTORY, "org.wildfly.naming.client.WildFlyInitialContextFactory");
+        props.put(Context.PROVIDER_URL, "http-remoting://localhost:8080");
+        
+        Context context = new InitialContext(props);
+        
+        ConnectionFactory connectionFactory = (ConnectionFactory) context.lookup("java:/jms/CustomConnectionFactory");
+        Queue queue = (Queue) context.lookup("java:/jms/queue/CustomerOrderQueue");
+        
+        Connection connection = connectionFactory.createConnection();
+        Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
+        
+        javax.jms.MessageProducer producer = session.createProducer(queue);
+        TextMessage message = session.createTextMessage("Test Order: Order #12345");
+        
+        producer.send(message);
+        System.out.println("Message sent: " + message.getText());
+        
+        connection.close();
+        context.close();
+    }
+}
+Create a simple JMS message consumer (MessageConsumer.java):
+import javax.jms.*;
+import javax.naming.Context;
+import javax.naming.InitialContext;
+import java.util.Properties;
+
+public class MessageConsumer {
+    public static void main(String[] args) throws Exception {
+        Properties props = new Properties();
+        props.put(Context.INITIAL_CONTEXT_FACTORY, "org.wildfly.naming.client.WildFlyInitialContextFactory");
+        props.put(Context.PROVIDER_URL, "http-remoting://localhost:8080");
+        
+        Context context = new InitialContext(props);
+        
+        ConnectionFactory connectionFactory = (ConnectionFactory) context.lookup("java:/jms/CustomConnectionFactory");
+        Queue queue = (Queue) context.lookup("java:/jms/queue/CustomerOrderQueue");
+        
+        Connection connection = connectionFactory.createConnection();
+        Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
+        
+        javax.jms.MessageConsumer consumer = session.createConsumer(queue);
+        connection.start();
+        
+        TextMessage message = (TextMessage) consumer.receive(5000);
+        if (message != null) {
+            System.out.println("Message received: " + message.getText());
+        } else {
+            System.out.println("No message received within timeout period");
+        }
+        
+        connection.close();
+        context.close();
+    }
+}
+Subtask 4.2: Test JMS Queue Functionality
+Compile the Java files (ensure JBoss client libraries are in classpath):
+export CLASSPATH=/opt/jboss-eap-7.4/bin/client/jboss-client.jar:.
+javac MessageProducer.java
+javac MessageConsumer.java
+Send a test message:
+java MessageProducer
+Receive the test message:
+java MessageConsumer
+Subtask 4.3: Monitor JMS Resources Using CLI
+Check queue statistics:
+# In JBoss CLI
+/subsystem=messaging-activemq/server=default/jms-queue=CustomerOrderQueue:read-attribute(name=message-count)
+/subsystem=messaging-activemq/server=default/jms-queue=CustomerOrderQueue:read-attribute(name=messages-added)
+View all queue attributes:
+/subsystem=messaging-activemq/server=default/jms-queue=CustomerOrderQueue:read-resource(include-runtime=true)
+Check connection factory usage:
+/subsystem=messaging-activemq/server=default/connection-factory=CustomConnectionFactory:read-resource(include-runtime=true)
+Subtask 4.4: Test Topic Functionality
+Create a topic publisher (TopicPublisher.java):
+import javax.jms.*;
+import javax.naming.Context;
+import javax.naming.InitialContext;
+import java.util.Properties;
+
+public class TopicPublisher {
+    public static void main(String[] args) throws Exception {
+        Properties props = new Properties();
+        props.put(Context.INITIAL_CONTEXT_FACTORY, "org.wildfly.naming.client.WildFlyInitialContextFactory");
+        props.put(Context.PROVIDER_URL, "http-remoting://localhost:8080");
+        
+        Context context = new InitialContext(props);
+        
+        ConnectionFactory connectionFactory = (ConnectionFactory) context.lookup("java:/jms/CustomConnectionFactory");
+        Topic topic = (Topic) context.lookup("java:/jms/topic/SystemAlertTopic");
+        
+        Connection connection = connectionFactory.createConnection();
+        Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
+        
+        MessageProducer publisher = session.createProducer(topic);
+        TextMessage message = session.createTextMessage("System Alert: High CPU usage detected");
+        
+        publisher.send(message);
+        System.out.println("Alert published: " + message.getText());
+        
+        connection.close();
+        context.close();
+    }
+}
+Compile and test the topic publisher:
+javac TopicPublisher.java
+java TopicPublisher
+Task 5: Advanced JMS Configuration
+Subtask 5.1: Configure Message Persistence
+Configure persistent delivery for queues:
+# In JBoss CLI
+/subsystem=messaging-activemq/server=default/address-setting=#:write-attribute(name=default-delivery-mode,value=PERSISTENT)
+Set message expiration policies:
+/subsystem=messaging-activemq/server=default/address-setting=jms.queue.CustomerOrderQueue:add(expiry-delay=300000,max-delivery-attempts=5)
+Subtask 5.2: Configure Security for JMS Resources
+Create a security setting for queues:
+/subsystem=messaging-activemq/server=default/security-setting=#:add
+/subsystem=messaging-activemq/server=default/security-setting=#/role=guest:add(send=true,consume=true,create-non-durable-queue=true,delete-non-durable-queue=true)
+Apply security to specific destinations:
+/subsystem=messaging-activemq/server=default/security-setting=jms.queue.CustomerOrderQueue:add
+/subsystem=messaging-activemq/server=default/security-setting=jms.queue.CustomerOrderQueue/role=admin:add(send=true,consume=true,manage=true)
+Troubleshooting Common Issues
+Issue 1: Connection Refused Errors
+Problem: Cannot connect to JMS resources
+
+Solution:
+
+Verify JBoss EAP is running
+Check firewall settings
+Ensure correct JNDI names are used
+# Check if server is listening
+netstat -tlnp | grep 8080
+Issue 2: JNDI Lookup Failures
+Problem: Cannot find JMS destinations
+
+Solution:
+
+Verify JNDI entries in configuration
+Check naming context properties
+# List JNDI bindings
+/subsystem=naming:jndi-view
+Issue 3: Message Delivery Issues
+Problem: Messages not being delivered
+
+Solution:
+
+Check queue/topic configuration
+Verify consumer is properly connected
+Check message expiration settings
+# Check message statistics
+/subsystem=messaging-activemq/server=default/jms-queue=CustomerOrderQueue:read-resource(include-runtime=true)
+Verification Steps
+Step 1: Verify Configuration Persistence
+Restart the JBoss EAP server:
+# Stop server (Ctrl+C)
+# Start server again
+./standalone.sh
+Verify all JMS resources are still available:
+# In CLI
+/subsystem=messaging-activemq/server=default:read-children-names(child-type=jms-queue)
+/subsystem=messaging-activemq/server=default:read-children-names(child-type=jms-topic)
+Step 2: Test Message Flow
+Send multiple messages to verify queue behavior
+Test topic subscription with multiple consumers
+Verify message persistence after server restart
+Conclusion
+In this lab, you have successfully:
+
+Configured JMS messaging resources in JBoss EAP using both configuration files and CLI commands
+Created and managed JMS queues and topics for different messaging patterns
+Implemented connection factories for application connectivity
+Verified JMS functionality through practical testing with Java applications
+Applied security and persistence settings for production-ready messaging
+Learned troubleshooting techniques for common JMS issues
+Why This Matters: JMS (Java Message Service) is a critical component in enterprise applications for:
+
+Asynchronous communication between application components
+Decoupling systems for better scalability and maintainability
+Reliable message delivery in distributed environments
+Load balancing and fault tolerance in enterprise architectures
+These skills are essential for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and for managing production JBoss EAP environments where messaging is a key requirement for enterprise applications.
+
+Next Steps: Practice creating more complex messaging scenarios, explore message-driven beans (MDBs), and learn about clustering JMS resources across multiple JBoss EAP instances.

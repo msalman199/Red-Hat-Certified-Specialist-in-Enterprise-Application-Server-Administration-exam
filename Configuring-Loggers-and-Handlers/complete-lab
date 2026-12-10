@@ -1,0 +1,314 @@
+Lab 8: Configuring Loggers and Handlers
+Objectives
+By the end of this lab, students will be able to:
+
+Configure logging settings for JBoss EAP servers using domain.xml
+Set up log file rotation and archival policies
+Modify logging levels for different subsystems
+Test log generation and analyze log output
+Understand the relationship between loggers, handlers, and formatters in JBoss EAP
+Troubleshoot logging configuration issues
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Linux command line operations
+Familiarity with XML file structure and editing
+Knowledge of JBoss EAP server architecture and domain mode
+Understanding of log levels (TRACE, DEBUG, INFO, WARN, ERROR, FATAL)
+Basic text editor skills (vi/vim or nano)
+Lab Environment
+Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment. No need to build your own VM or install software.
+
+Your lab environment includes:
+
+Red Hat Enterprise Linux 8
+JBoss EAP 7.4 configured in domain mode
+Pre-configured domain controller and host controller
+Sample applications for testing
+Task 1: Understanding JBoss EAP Logging Architecture
+Subtask 1.1: Explore Current Logging Configuration
+First, let's examine the current logging configuration in your JBoss EAP domain.
+
+Connect to your lab machine and navigate to the JBoss EAP directory:
+cd /opt/jboss-eap-7.4
+Start the domain controller:
+./bin/domain.sh
+Open a new terminal session and connect to the management CLI:
+cd /opt/jboss-eap-7.4
+./bin/jboss-cli.sh --connect
+View current logging subsystem configuration:
+/subsystem=logging:read-resource(recursive=true)
+List all current loggers:
+/subsystem=logging:read-children-names(child-type=logger)
+Check the root logger configuration:
+/subsystem=logging/root-logger=ROOT:read-resource
+Subtask 1.2: Examine Domain Configuration File
+Open a new terminal and examine the domain.xml file:
+cd /opt/jboss-eap-7.4/domain/configuration
+cp domain.xml domain.xml.backup
+less domain.xml
+Search for the logging subsystem section:
+Press / in less and type logging to find the logging configuration section.
+
+Note the structure of the logging subsystem:
+Root Logger: The top-level logger that catches all log messages
+Loggers: Category-specific loggers for different subsystems
+Handlers: Define where log messages are sent (console, file, etc.)
+Formatters: Define the format of log messages
+Task 2: Configure Logging Levels for Different Subsystems
+Subtask 2.1: Modify Root Logger Level
+In the management CLI, change the root logger level to DEBUG:
+/subsystem=logging/root-logger=ROOT:write-attribute(name=level,value=DEBUG)
+Verify the change:
+/subsystem=logging/root-logger=ROOT:read-attribute(name=level)
+Subtask 2.2: Configure Specific Subsystem Loggers
+Create a logger for the security subsystem with INFO level:
+/subsystem=logging/logger=org.jboss.security:add(level=INFO)
+Create a logger for the web subsystem with WARN level:
+/subsystem=logging/logger=org.apache.catalina:add(level=WARN)
+Create a logger for database connections with DEBUG level:
+/subsystem=logging/logger=org.jboss.jca:add(level=DEBUG)
+Create a logger for EJB subsystem with INFO level:
+/subsystem=logging/logger=org.jboss.ejb3:add(level=INFO)
+Subtask 2.3: Configure Transaction Logging
+Add detailed transaction logging:
+/subsystem=logging/logger=com.arjuna:add(level=DEBUG)
+Add JTA transaction logging:
+/subsystem=logging/logger=javax.transaction:add(level=DEBUG)
+Subtask 2.4: Verify Logger Configuration
+List all configured loggers:
+/subsystem=logging:read-children-names(child-type=logger)
+Check specific logger configuration:
+/subsystem=logging/logger=org.jboss.security:read-resource
+Task 3: Set Up Log File Rotation and Archives
+Subtask 3.1: Configure File Handler with Rotation
+Create a new file handler for application logs:
+/subsystem=logging/file-handler=APP-FILE:add(file={relative-to=jboss.server.log.dir, path=application.log}, append=true, autoflush=true)
+Configure log rotation based on file size:
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=rotate-size,value=10m)
+Set maximum number of backup files:
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=max-backup-index,value=5)
+Set the log level for the file handler:
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=level,value=INFO)
+Subtask 3.2: Configure Periodic Rotating File Handler
+Create a periodic rotating file handler for daily rotation:
+/subsystem=logging/periodic-rotating-file-handler=DAILY-FILE:add(file={relative-to=jboss.server.log.dir, path=daily.log}, suffix=.yyyy-MM-dd, append=true, autoflush=true)
+Set the log level:
+/subsystem=logging/periodic-rotating-file-handler=DAILY-FILE:write-attribute(name=level,value=DEBUG)
+Subtask 3.3: Configure Size Rotating File Handler
+Create a size-based rotating handler for error logs:
+/subsystem=logging/size-rotating-file-handler=ERROR-FILE:add(file={relative-to=jboss.server.log.dir, path=error.log}, rotate-size=5m, max-backup-index=10, append=true, autoflush=true)
+Set the handler to only capture ERROR and FATAL messages:
+/subsystem=logging/size-rotating-file-handler=ERROR-FILE:write-attribute(name=level,value=ERROR)
+Subtask 3.4: Configure Custom Formatter
+Create a custom pattern formatter:
+/subsystem=logging/pattern-formatter=CUSTOM-FORMATTER:add(pattern="%d{yyyy-MM-dd HH:mm:ss,SSS} %-5p [%c] (%t) %s%e%n")
+Apply the formatter to the application file handler:
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=named-formatter,value=CUSTOM-FORMATTER)
+Subtask 3.5: Assign Handlers to Loggers
+Add the application file handler to the root logger:
+/subsystem=logging/root-logger=ROOT:add-handler(name=APP-FILE)
+Add the daily rotating handler to the security logger:
+/subsystem=logging/logger=org.jboss.security:add-handler(name=DAILY-FILE)
+Add the error file handler to the root logger:
+/subsystem=logging/root-logger=ROOT:add-handler(name=ERROR-FILE)
+Task 4: Test Log Generation and Review
+Subtask 4.1: Deploy a Test Application
+Create a simple test servlet to generate log messages:
+mkdir -p /tmp/test-app/WEB-INF
+cd /tmp/test-app
+Create a web.xml file:
+cat > WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee 
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    <display-name>Log Test Application</display-name>
+</web-app>
+EOF
+Create a simple JSP page that generates log messages:
+cat > test-logging.jsp << 'EOF'
+<%@ page import="java.util.logging.Logger" %>
+<%@ page import="java.util.logging.Level" %>
+<%
+    Logger logger = Logger.getLogger("com.example.testapp");
+    
+    logger.log(Level.SEVERE, "This is an ERROR level message from test application");
+    logger.log(Level.WARNING, "This is a WARN level message from test application");
+    logger.log(Level.INFO, "This is an INFO level message from test application");
+    logger.log(Level.FINE, "This is a DEBUG level message from test application");
+    
+    out.println("<h1>Log Test Complete</h1>");
+    out.println("<p>Check the server logs for generated messages.</p>");
+%>
+EOF
+Create a WAR file:
+cd /tmp
+jar -cvf test-logging.war -C test-app .
+Deploy the application using CLI:
+deploy /tmp/test-logging.war --server-groups=main-server-group
+Subtask 4.2: Generate Log Messages
+Access the test application to generate logs:
+curl http://localhost:8080/test-logging/test-logging.jsp
+Generate multiple requests to create more log entries:
+for i in {1..10}; do
+    curl http://localhost:8080/test-logging/test-logging.jsp
+    sleep 1
+done
+Trigger some error conditions by accessing non-existent resources:
+curl http://localhost:8080/test-logging/nonexistent.jsp
+curl http://localhost:8080/nonexistent-app/test.jsp
+Subtask 4.3: Review Generated Logs
+Check the main server log:
+tail -f /opt/jboss-eap-7.4/domain/servers/server-one/log/server.log
+Check the application log file:
+tail -f /opt/jboss-eap-7.4/domain/servers/server-one/log/application.log
+Check the error log file:
+tail -f /opt/jboss-eap-7.4/domain/servers/server-one/log/error.log
+Check the daily rotating log:
+tail -f /opt/jboss-eap-7.4/domain/servers/server-one/log/daily.log
+Verify log rotation by checking file sizes:
+ls -lh /opt/jboss-eap-7.4/domain/servers/server-one/log/
+Subtask 4.4: Test Log Rotation
+Create a script to generate large amounts of log data:
+cat > /tmp/generate-logs.sh << 'EOF'
+#!/bin/bash
+for i in {1..1000}; do
+    curl -s http://localhost:8080/test-logging/test-logging.jsp > /dev/null
+    if [ $((i % 100)) -eq 0 ]; then
+        echo "Generated $i requests"
+    fi
+done
+EOF
+
+chmod +x /tmp/generate-logs.sh
+Run the script to generate logs:
+/tmp/generate-logs.sh
+Monitor log rotation:
+watch -n 2 'ls -lh /opt/jboss-eap-7.4/domain/servers/server-one/log/'
+Task 5: Advanced Logging Configuration
+Subtask 5.1: Configure Async Handler
+Create an async handler for better performance:
+/subsystem=logging/async-handler=ASYNC-FILE:add(queue-length=1024, overflow-action=BLOCK)
+Add the application file handler as a subhandler:
+/subsystem=logging/async-handler=ASYNC-FILE:add-handler(name=APP-FILE)
+Assign the async handler to a high-volume logger:
+/subsystem=logging/logger=com.example:add(level=DEBUG, handlers=[ASYNC-FILE])
+Subtask 5.2: Configure Syslog Handler
+Create a syslog handler for remote logging:
+/subsystem=logging/syslog-handler=SYSLOG:add(app-name=jboss-eap, facility=LOCAL0, server-address=localhost, port=514)
+Set the syslog format:
+/subsystem=logging/syslog-handler=SYSLOG:write-attribute(name=syslog-format,value=RFC5424)
+Subtask 5.3: Configure Logging Profiles
+Create a logging profile for a specific application:
+/subsystem=logging/logging-profile=test-app-profile:add
+Add a file handler to the profile:
+/subsystem=logging/logging-profile=test-app-profile/file-handler=TEST-APP-FILE:add(file={path=test-app.log, relative-to=jboss.server.log.dir}, append=true)
+Add a root logger to the profile:
+/subsystem=logging/logging-profile=test-app-profile/root-logger=ROOT:add(level=INFO, handlers=[TEST-APP-FILE])
+Task 6: Troubleshooting and Monitoring
+Subtask 6.1: Monitor Log Handler Performance
+Check handler statistics:
+/subsystem=logging/file-handler=APP-FILE:read-resource(include-runtime=true)
+Monitor async handler queue:
+/subsystem=logging/async-handler=ASYNC-FILE:read-resource(include-runtime=true)
+Subtask 6.2: Common Troubleshooting
+Check for logging configuration errors:
+/subsystem=logging:validate-address
+Test handler accessibility:
+ls -la /opt/jboss-eap-7.4/domain/servers/server-one/log/
+Verify file permissions:
+stat /opt/jboss-eap-7.4/domain/servers/server-one/log/application.log
+Subtask 6.3: Performance Optimization
+Disable autoflush for high-volume handlers:
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=autoflush,value=false)
+Adjust async handler queue size:
+/subsystem=logging/async-handler=ASYNC-FILE:write-attribute(name=queue-length,value=2048)
+Task 7: Persistence and Cleanup
+Subtask 7.1: Persist Configuration Changes
+Reload the server configuration:
+reload --host=master
+Verify the configuration persisted in domain.xml:
+grep -A 20 -B 5 "logging" /opt/jboss-eap-7.4/domain/configuration/domain.xml
+Subtask 7.2: Export Logging Configuration
+Export current logging configuration:
+/subsystem=logging:read-resource(recursive=true) > /tmp/logging-config.txt
+Create a CLI script for logging configuration:
+cat > /tmp/logging-setup.cli << 'EOF'
+# Logging Configuration Script
+/subsystem=logging/logger=org.jboss.security:add(level=INFO)
+/subsystem=logging/logger=org.apache.catalina:add(level=WARN)
+/subsystem=logging/file-handler=APP-FILE:add(file={relative-to=jboss.server.log.dir, path=application.log}, append=true, autoflush=true)
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=rotate-size,value=10m)
+/subsystem=logging/file-handler=APP-FILE:write-attribute(name=max-backup-index,value=5)
+/subsystem=logging/root-logger=ROOT:add-handler(name=APP-FILE)
+EOF
+Subtask 7.3: Clean Up Test Resources
+Undeploy the test application:
+undeploy test-logging.war --server-groups=main-server-group
+Remove temporary files:
+rm -rf /tmp/test-app /tmp/test-logging.war /tmp/generate-logs.sh
+Verification and Testing
+Final Verification Steps
+Verify all handlers are working:
+/subsystem=logging:read-children-names(child-type=file-handler)
+/subsystem=logging:read-children-names(child-type=periodic-rotating-file-handler)
+/subsystem=logging:read-children-names(child-type=size-rotating-file-handler)
+Check log file sizes and rotation:
+ls -lh /opt/jboss-eap-7.4/domain/servers/server-one/log/
+Verify logging levels are applied:
+/subsystem=logging:read-children-resources(child-type=logger)
+Test log message generation:
+/subsystem=logging:write-log-file(file-name=test-message.log, log-message="Test message from CLI")
+Common Issues and Solutions
+Issue 1: Log Files Not Created
+Problem: Log files are not being created in the expected directory.
+
+Solution:
+
+Check file permissions on the log directory
+Verify the relative-to path is correct
+Ensure the handler is properly assigned to a logger
+ls -ld /opt/jboss-eap-7.4/domain/servers/server-one/log/
+/subsystem=logging/file-handler=APP-FILE:read-attribute(name=file)
+Issue 2: Log Rotation Not Working
+Problem: Log files are growing too large and not rotating.
+
+Solution:
+
+Verify rotation settings are configured
+Check if the server has write permissions
+Ensure sufficient disk space
+/subsystem=logging/file-handler=APP-FILE:read-attribute(name=rotate-size)
+df -h /opt/jboss-eap-7.4/domain/servers/server-one/log/
+Issue 3: Too Many Log Messages
+Problem: Log files are filling up with too many DEBUG messages.
+
+Solution:
+
+Adjust logging levels to reduce verbosity
+Use async handlers for high-volume logging
+Configure appropriate filters
+/subsystem=logging/root-logger=ROOT:write-attribute(name=level,value=INFO)
+/subsystem=logging/logger=org.jboss.security:write-attribute(name=level,value=WARN)
+Conclusion
+In this lab, you have successfully:
+
+Configured comprehensive logging settings for JBoss EAP servers using both CLI commands and domain.xml modifications
+Implemented multiple types of log handlers including file handlers, rotating handlers, and async handlers for optimal performance
+Set up sophisticated log rotation and archival policies to manage disk space and maintain historical log data
+Configured different logging levels for various subsystems to control log verbosity and focus on relevant information
+Tested log generation and analysis using real applications and verified that your configuration works correctly
+Learned troubleshooting techniques for common logging issues and performance optimization strategies
+Why This Matters:
+
+Proper logging configuration is crucial for:
+
+Production monitoring: Tracking application behavior and performance in real-time
+Troubleshooting: Quickly identifying and resolving issues when they occur
+Compliance: Meeting regulatory requirements for audit trails and data retention
+Performance optimization: Using async handlers and appropriate log levels to minimize impact on application performance
+Operational efficiency: Automated log rotation and archival reduces manual maintenance tasks
+The skills you've developed in this lab are essential for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and for managing production JBoss EAP environments effectively. Understanding logging configuration enables you to maintain visibility into your applications while managing system resources efficiently.

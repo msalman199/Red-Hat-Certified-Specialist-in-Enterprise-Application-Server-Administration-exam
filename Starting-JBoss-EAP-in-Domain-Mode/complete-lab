@@ -1,0 +1,282 @@
+Lab 7: Starting JBoss EAP in Domain Mode
+Objectives
+By the end of this lab, you will be able to:
+
+Start JBoss EAP in domain mode successfully
+Understand the difference between standalone and domain mode operations
+Use the JBoss CLI to check server group synchronization
+Verify the status of all managed servers in a domain configuration
+Troubleshoot common domain mode startup issues
+Prerequisites
+Before starting this lab, you should have:
+
+Basic understanding of Linux command line operations
+Familiarity with JBoss EAP concepts and terminology
+Knowledge of server management principles
+Understanding of domain vs standalone mode concepts
+Basic networking knowledge (ports, IP addresses)
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS/RHEL 8 Linux system
+JBoss EAP 7.4 pre-installed
+All necessary configuration files
+Network connectivity configured
+Lab Overview
+Domain mode in JBoss EAP allows you to manage multiple server instances from a single control point. This is essential for enterprise environments where you need centralized management, configuration consistency, and scalability across multiple servers.
+
+Task 1: Starting JBoss EAP in Domain Mode
+Subtask 1.1: Navigate to JBoss EAP Directory
+First, let's navigate to the JBoss EAP installation directory and examine the domain configuration.
+
+# Navigate to JBoss EAP home directory
+cd /opt/jboss-eap-7.4
+
+# List the contents to see available scripts
+ls -la
+Subtask 1.2: Examine Domain Configuration Files
+Before starting domain mode, let's examine the key configuration files:
+
+# View domain configuration directory
+ls -la domain/configuration/
+
+# Check the main domain configuration file
+cat domain/configuration/domain.xml | head -20
+
+# Check host controller configuration
+cat domain/configuration/host.xml | head -20
+Subtask 1.3: Start Domain Controller
+Now let's start JBoss EAP in domain mode using the domain.sh script:
+
+# Start JBoss EAP in domain mode
+./bin/domain.sh
+Note: The domain controller will start and you should see output similar to:
+
+=========================================================================
+
+  JBoss Bootstrap Environment
+
+  JBOSS_HOME: /opt/jboss-eap-7.4
+
+  JAVA: /usr/lib/jvm/java-1.8.0-openjdk/bin/java
+
+=========================================================================
+
+[Host Controller] 14:30:15,123 INFO  [org.jboss.modules] JBoss Modules version 1.10.2.Final-redhat-00001
+[Host Controller] 14:30:15,456 INFO  [org.jboss.msc] JBoss MSC version 1.4.12.Final-redhat-00001
+Subtask 1.4: Verify Domain Controller Startup
+Open a new terminal window (keep the domain controller running in the first terminal) and verify the startup:
+
+# Check if domain controller process is running
+ps aux | grep java | grep domain
+
+# Check listening ports
+netstat -tlnp | grep java
+You should see the domain controller listening on:
+
+Port 9990: Management interface
+Port 9999: Domain controller communication port
+Task 2: Using CLI to Check Server Group Synchronization
+Subtask 2.1: Connect to Domain Controller via CLI
+In your second terminal window, connect to the domain controller using the JBoss CLI:
+
+# Navigate to JBoss EAP directory
+cd /opt/jboss-eap-7.4
+
+# Start CLI and connect to domain controller
+./bin/jboss-cli.sh --connect --controller=localhost:9990
+You should see the CLI prompt change to:
+
+[domain@localhost:9990 /]
+Subtask 2.2: List Server Groups
+Check the available server groups in your domain:
+
+# List all server groups
+/server-group=*:read-resource
+Subtask 2.3: Check Server Group Configuration
+Examine the configuration of the main-server-group:
+
+# Read main-server-group configuration
+/server-group=main-server-group:read-resource(recursive=true)
+
+# Check profile assignment
+/server-group=main-server-group:read-attribute(name=profile)
+
+# Check socket binding group
+/server-group=main-server-group:read-attribute(name=socket-binding-group)
+Subtask 2.4: Verify Host Configuration
+Check the host controller configuration and its servers:
+
+# List all hosts
+/host=*:read-resource
+
+# Read host configuration
+/host=master:read-resource
+
+# List servers on the host
+/host=master/server=*:read-resource
+Task 3: Verify Status of All Managed Servers
+Subtask 3.1: Check Server Status
+Verify the status of all managed servers in the domain:
+
+# Check status of all servers
+/host=master/server=*:read-attribute(name=server-state)
+
+# Get detailed server information
+/host=master/server=server-one:read-resource(include-runtime=true)
+Subtask 3.2: Start Managed Servers
+If servers are not running, start them:
+
+# Start server-one
+/host=master/server-config=server-one:start
+
+# Start server-two
+/host=master/server-config=server-two:start
+
+# Verify servers are running
+/host=master/server=*:read-attribute(name=server-state)
+Subtask 3.3: Check Server Group Deployment Status
+Verify that server groups are properly synchronized:
+
+# List deployments in server groups
+/server-group=main-server-group/deployment=*:read-resource
+
+# Check deployment status
+/server-group=main-server-group:read-children-names(child-type=deployment)
+Subtask 3.4: Monitor Server Health
+Check the overall health of your domain:
+
+# Check host controller status
+/host=master:read-attribute(name=host-state)
+
+# Check server runtime information
+/host=master/server=server-one/core-service=platform-mbean/type=runtime:read-attribute(name=uptime)
+
+# Check memory usage
+/host=master/server=server-one/core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)
+Task 4: Advanced Domain Operations
+Subtask 4.1: Create a New Server Group
+Let's create a new server group for demonstration:
+
+# Create a new server group
+/server-group=test-group:add(profile=default,socket-binding-group=standard-sockets)
+
+# Verify the new server group
+/server-group=test-group:read-resource
+Subtask 4.2: Add a New Server Configuration
+Add a new server configuration to the host:
+
+# Add new server configuration
+/host=master/server-config=server-three:add(group=test-group,socket-binding-port-offset=250)
+
+# Start the new server
+/host=master/server-config=server-three:start
+
+# Verify server status
+/host=master/server=server-three:read-attribute(name=server-state)
+Subtask 4.3: Test Domain-Wide Operations
+Perform operations across the entire domain:
+
+# Stop all servers in main-server-group
+/server-group=main-server-group:stop-servers
+
+# Start all servers in main-server-group
+/server-group=main-server-group:start-servers
+
+# Restart all servers in the domain
+/host=master:restart-servers
+Troubleshooting Common Issues
+Issue 1: Domain Controller Won't Start
+Symptoms: Domain controller fails to start or shows port binding errors.
+
+Solution:
+
+# Check if ports are already in use
+netstat -tlnp | grep -E "(9990|9999)"
+
+# Kill any existing JBoss processes
+pkill -f jboss
+
+# Check firewall settings
+sudo firewall-cmd --list-ports
+sudo firewall-cmd --add-port=9990/tcp --permanent
+sudo firewall-cmd --add-port=9999/tcp --permanent
+sudo firewall-cmd --reload
+Issue 2: Servers Not Starting
+Symptoms: Managed servers show "STOPPED" status.
+
+Solution:
+
+# Check server configuration
+/host=master/server-config=server-one:read-resource
+
+# Check for port conflicts
+/host=master/server-config=server-one:read-attribute(name=socket-binding-port-offset)
+
+# Review server logs
+tail -f domain/servers/server-one/log/server.log
+Issue 3: CLI Connection Issues
+Symptoms: Cannot connect to domain controller via CLI.
+
+Solution:
+
+# Verify domain controller is running
+ps aux | grep "Host Controller"
+
+# Check management interface binding
+grep -r "management-interfaces" domain/configuration/host.xml
+
+# Try connecting with explicit host and port
+./bin/jboss-cli.sh --connect --controller=127.0.0.1:9990
+Verification Steps
+Step 1: Confirm Domain Mode Operation
+# In CLI, verify you're in domain mode
+:read-attribute(name=launch-type)
+Expected output: "DOMAIN"
+
+Step 2: Verify All Components
+# Check host controller
+/host=master:read-attribute(name=host-state)
+
+# Check all server states
+/host=master/server=*:read-attribute(name=server-state)
+
+# List all server groups
+:read-children-names(child-type=server-group)
+Step 3: Test Management Operations
+# Deploy a test application to a server group
+deploy /opt/jboss-eap-7.4/standalone/deployments/ROOT.war --server-groups=main-server-group
+
+# Verify deployment
+/server-group=main-server-group/deployment=ROOT.war:read-resource
+Lab Cleanup
+When you're finished with the lab:
+
+# In CLI, shutdown the domain
+:shutdown
+
+# Or stop individual servers
+/host=master/server-config=*:stop
+
+# Exit CLI
+quit
+In the terminal running domain.sh, press Ctrl+C to stop the domain controller.
+
+Conclusion
+In this lab, you have successfully:
+
+Started JBoss EAP in domain mode using the domain.sh script, which is essential for enterprise-level application server management
+Used the JBoss CLI to interact with the domain controller and check server group synchronization, demonstrating centralized management capabilities
+Verified the status of managed servers and learned how to monitor their health and performance
+Performed advanced domain operations including creating server groups and managing server configurations
+Troubleshot common issues that may arise in domain mode operations
+Why This Matters: Domain mode is crucial for enterprise environments because it provides:
+
+Centralized Management: Control multiple servers from a single point
+Configuration Consistency: Ensure all servers in a group have identical configurations
+Scalability: Easily add or remove servers as needed
+Simplified Deployment: Deploy applications to multiple servers simultaneously
+Monitoring and Maintenance: Monitor all servers from one interface
+This knowledge is fundamental for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and essential for managing JBoss EAP in production environments. You now have the skills to set up and manage JBoss EAP domain configurations, which is a critical capability for enterprise application server administrators.

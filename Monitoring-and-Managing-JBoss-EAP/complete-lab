@@ -1,0 +1,427 @@
+Lab 10: Monitoring and Managing JBoss EAP
+Objectives
+By the end of this lab, students will be able to:
+
+Monitor the health and status of JBoss EAP instances using CLI commands
+Use the :read-attribute command to check server health metrics
+Start and stop managed servers through the command-line interface
+Configure basic alerting mechanisms for server health monitoring
+Understand key performance indicators and health attributes in JBoss EAP
+Implement proactive server management strategies
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Linux command-line operations
+Familiarity with JBoss EAP architecture and concepts
+Knowledge of domain and standalone server modes
+Experience with JBoss CLI basics from previous labs
+Understanding of Java application server concepts
+Lab Environment Setup
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS/RHEL 8 Linux system
+JBoss EAP 7.4 installed and configured
+Domain controller and managed servers pre-configured
+All necessary tools and utilities ready to use
+Task 1: Monitor Server Health Using CLI Commands
+Subtask 1.1: Connect to JBoss EAP CLI
+First, let's establish a connection to the JBoss EAP management interface.
+
+Open a terminal in your lab environment
+
+Navigate to the JBoss EAP installation directory:
+
+cd /opt/jboss-eap-7.4/bin
+Start the JBoss CLI and connect to the domain controller:
+./jboss-cli.sh --connect --controller=localhost:9990
+Verify the connection by checking the server state:
+[domain@localhost:9990 /] :read-attribute(name=server-state)
+Expected output:
+
+{
+    "outcome" => "success",
+    "result" => "running"
+}
+Subtask 1.2: Monitor Basic Server Health Attributes
+Now let's explore various health monitoring commands using the :read-attribute operation.
+
+Check the server's launch type:
+[domain@localhost:9990 /] :read-attribute(name=launch-type)
+Monitor the server's running mode:
+[domain@localhost:9990 /] :read-attribute(name=running-mode)
+Check the server's process type:
+[domain@localhost:9990 /] :read-attribute(name=process-type)
+View the server's uptime:
+[domain@localhost:9990 /] :read-attribute(name=server-state)
+Subtask 1.3: Monitor Host and Server Group Status
+List all available hosts in the domain:
+[domain@localhost:9990 /] /host=*:read-attribute(name=host-state)
+Check the status of all server groups:
+[domain@localhost:9990 /] /server-group=*:read-attribute(name=profile)
+Monitor individual server instances:
+[domain@localhost:9990 /] /host=master/server=*:read-attribute(name=server-state)
+Subtask 1.4: Advanced Health Monitoring
+Check memory usage statistics:
+[domain@localhost:9990 /] /core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)
+Monitor thread count:
+[domain@localhost:9990 /] /core-service=platform-mbean/type=threading:read-attribute(name=thread-count)
+Check CPU usage:
+[domain@localhost:9990 /] /core-service=platform-mbean/type=operating-system:read-attribute(name=process-cpu-load)
+View garbage collection statistics:
+[domain@localhost:9990 /] /core-service=platform-mbean/type=garbage-collector/name=*:read-attribute(name=collection-count)
+Task 2: Start and Stop Managed Servers Using CLI
+Subtask 2.1: List Current Server Status
+Before managing servers, let's see what servers are currently available.
+
+List all servers in the domain:
+[domain@localhost:9990 /] /host=master/server-config=*:read-attribute(name=status)
+Get detailed information about server configurations:
+[domain@localhost:9990 /] /host=master/server-config=*:read-resource
+Subtask 2.2: Stop Managed Servers
+Stop a specific server (replace server-one with your actual server name):
+[domain@localhost:9990 /] /host=master/server-config=server-one:stop
+Stop all servers in a server group:
+[domain@localhost:9990 /] /server-group=main-server-group:stop-servers
+Verify the server has stopped:
+[domain@localhost:9990 /] /host=master/server-config=server-one:read-attribute(name=status)
+Expected output should show STOPPED.
+
+Subtask 2.3: Start Managed Servers
+Start a specific server:
+[domain@localhost:9990 /] /host=master/server-config=server-one:start
+Start all servers in a server group:
+[domain@localhost:9990 /] /server-group=main-server-group:start-servers
+Verify the server has started:
+[domain@localhost:9990 /] /host=master/server-config=server-one:read-attribute(name=status)
+Expected output should show STARTED.
+
+Subtask 2.4: Restart Managed Servers
+Restart a specific server:
+[domain@localhost:9990 /] /host=master/server-config=server-one:restart
+Restart all servers in a server group:
+[domain@localhost:9990 /] /server-group=main-server-group:restart-servers
+Monitor the restart process:
+[domain@localhost:9990 /] /host=master/server-config=server-one:read-attribute(name=status)
+Subtask 2.5: Graceful Server Management
+Perform a graceful shutdown with timeout:
+[domain@localhost:9990 /] /host=master/server-config=server-one:stop(timeout=30)
+Suspend server operations (useful for maintenance):
+[domain@localhost:9990 /] /host=master/server=server-one:suspend
+Resume server operations:
+[domain@localhost:9990 /] /host=master/server=server-one:resume
+Task 3: Configure Alerting for Server Health Issues
+Subtask 3.1: Create a Simple Health Check Script
+Create a directory for monitoring scripts:
+mkdir -p /opt/jboss-monitoring
+cd /opt/jboss-monitoring
+Create a health check script:
+cat > health_check.sh << 'EOF'
+#!/bin/bash
+
+# JBoss EAP Health Check Script
+JBOSS_HOME="/opt/jboss-eap-7.4"
+CLI_SCRIPT="$JBOSS_HOME/bin/jboss-cli.sh"
+LOG_FILE="/var/log/jboss-health.log"
+EMAIL_ALERT="admin@company.com"
+
+# Function to log messages
+log_message() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> $LOG_FILE
+}
+
+# Function to check server status
+check_server_status() {
+    local server_name=$1
+    local status_result
+    
+    status_result=$($CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command="/host=master/server-config=$server_name:read-attribute(name=status)" 2>/dev/null)
+    
+    if echo "$status_result" | grep -q '"result" => "STARTED"'; then
+        log_message "Server $server_name is running normally"
+        return 0
+    else
+        log_message "ALERT: Server $server_name is not running properly"
+        return 1
+    fi
+}
+
+# Function to check memory usage
+check_memory_usage() {
+    local memory_result
+    local used_memory
+    local max_memory
+    local usage_percent
+    
+    memory_result=$($CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command="/core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)" 2>/dev/null)
+    
+    if [ $? -eq 0 ]; then
+        used_memory=$(echo "$memory_result" | grep '"used"' | sed 's/.*=> \([0-9]*\).*/\1/')
+        max_memory=$(echo "$memory_result" | grep '"max"' | sed 's/.*=> \([0-9]*\).*/\1/')
+        
+        if [ -n "$used_memory" ] && [ -n "$max_memory" ] && [ "$max_memory" -gt 0 ]; then
+            usage_percent=$((used_memory * 100 / max_memory))
+            
+            if [ $usage_percent -gt 80 ]; then
+                log_message "ALERT: High memory usage detected: ${usage_percent}%"
+                return 1
+            else
+                log_message "Memory usage is normal: ${usage_percent}%"
+                return 0
+            fi
+        fi
+    fi
+    
+    log_message "WARNING: Could not retrieve memory usage information"
+    return 1
+}
+
+# Main health check routine
+main() {
+    log_message "Starting health check routine"
+    
+    # Check if JBoss is responding
+    if ! $CLI_SCRIPT --connect --controller=localhost:9990 --command=":read-attribute(name=server-state)" >/dev/null 2>&1; then
+        log_message "CRITICAL: Cannot connect to JBoss EAP management interface"
+        exit 1
+    fi
+    
+    # Check server status
+    check_server_status "server-one"
+    server_status=$?
+    
+    # Check memory usage
+    check_memory_usage
+    memory_status=$?
+    
+    # Overall health assessment
+    if [ $server_status -eq 0 ] && [ $memory_status -eq 0 ]; then
+        log_message "Overall system health: GOOD"
+    else
+        log_message "Overall system health: NEEDS ATTENTION"
+    fi
+    
+    log_message "Health check routine completed"
+}
+
+# Run the main function
+main
+EOF
+Make the script executable:
+chmod +x health_check.sh
+Subtask 3.2: Configure Log Rotation for Health Monitoring
+Create a log rotation configuration:
+sudo cat > /etc/logrotate.d/jboss-health << 'EOF'
+/var/log/jboss-health.log {
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 644 jboss jboss
+}
+EOF
+Subtask 3.3: Set Up Automated Health Monitoring
+Create a cron job for regular health checks:
+# Add to crontab (run every 5 minutes)
+(crontab -l 2>/dev/null; echo "*/5 * * * * /opt/jboss-monitoring/health_check.sh") | crontab -
+Create an advanced monitoring script with email alerts:
+cat > advanced_monitor.sh << 'EOF'
+#!/bin/bash
+
+# Advanced JBoss EAP Monitoring Script
+JBOSS_HOME="/opt/jboss-eap-7.4"
+CLI_SCRIPT="$JBOSS_HOME/bin/jboss-cli.sh"
+LOG_FILE="/var/log/jboss-advanced-health.log"
+ALERT_FILE="/tmp/jboss-alerts.tmp"
+
+# Thresholds
+MEMORY_THRESHOLD=80
+CPU_THRESHOLD=80
+THREAD_THRESHOLD=500
+
+# Function to send alert
+send_alert() {
+    local message=$1
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - ALERT: $message" >> $LOG_FILE
+    echo "$message" >> $ALERT_FILE
+    
+    # In a real environment, you would send email here
+    # mail -s "JBoss EAP Alert" admin@company.com < $ALERT_FILE
+}
+
+# Function to check multiple metrics
+check_comprehensive_health() {
+    local alerts_triggered=0
+    
+    # Clear previous alerts
+    > $ALERT_FILE
+    
+    # Check server state
+    server_state=$($CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command=":read-attribute(name=server-state)" 2>/dev/null | grep '"result"' | cut -d'"' -f4)
+    
+    if [ "$server_state" != "running" ]; then
+        send_alert "Server is not in running state: $server_state"
+        alerts_triggered=$((alerts_triggered + 1))
+    fi
+    
+    # Check memory usage
+    memory_info=$($CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command="/core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)" 2>/dev/null)
+    
+    if [ $? -eq 0 ]; then
+        used_memory=$(echo "$memory_info" | grep '"used"' | sed 's/.*=> \([0-9]*\).*/\1/')
+        max_memory=$(echo "$memory_info" | grep '"max"' | sed 's/.*=> \([0-9]*\).*/\1/')
+        
+        if [ -n "$used_memory" ] && [ -n "$max_memory" ] && [ "$max_memory" -gt 0 ]; then
+            usage_percent=$((used_memory * 100 / max_memory))
+            
+            if [ $usage_percent -gt $MEMORY_THRESHOLD ]; then
+                send_alert "High memory usage: ${usage_percent}% (threshold: ${MEMORY_THRESHOLD}%)"
+                alerts_triggered=$((alerts_triggered + 1))
+            fi
+        fi
+    fi
+    
+    # Check thread count
+    thread_count=$($CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command="/core-service=platform-mbean/type=threading:read-attribute(name=thread-count)" 2>/dev/null | \
+        grep '"result"' | sed 's/.*=> \([0-9]*\).*/\1/')
+    
+    if [ -n "$thread_count" ] && [ "$thread_count" -gt $THREAD_THRESHOLD ]; then
+        send_alert "High thread count: $thread_count (threshold: $THREAD_THRESHOLD)"
+        alerts_triggered=$((alerts_triggered + 1))
+    fi
+    
+    # Log summary
+    if [ $alerts_triggered -eq 0 ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S') - All health checks passed" >> $LOG_FILE
+    else
+        echo "$(date '+%Y-%m-%d %H:%M:%S') - $alerts_triggered alerts triggered" >> $LOG_FILE
+    fi
+    
+    return $alerts_triggered
+}
+
+# Run comprehensive health check
+check_comprehensive_health
+EOF
+Make the advanced script executable:
+chmod +x advanced_monitor.sh
+Subtask 3.4: Test the Monitoring System
+Run the basic health check script:
+./health_check.sh
+Check the log output:
+tail -f /var/log/jboss-health.log
+Run the advanced monitoring script:
+./advanced_monitor.sh
+Verify the monitoring is working by checking logs:
+cat /var/log/jboss-advanced-health.log
+Subtask 3.5: Create a Dashboard Script
+Create a simple dashboard script for real-time monitoring:
+cat > dashboard.sh << 'EOF'
+#!/bin/bash
+
+# JBoss EAP Monitoring Dashboard
+JBOSS_HOME="/opt/jboss-eap-7.4"
+CLI_SCRIPT="$JBOSS_HOME/bin/jboss-cli.sh"
+
+clear
+echo "=========================================="
+echo "    JBoss EAP Monitoring Dashboard"
+echo "=========================================="
+echo
+
+# Function to get server status
+get_server_status() {
+    $CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command=":read-attribute(name=server-state)" 2>/dev/null | \
+        grep '"result"' | cut -d'"' -f4
+}
+
+# Function to get memory usage
+get_memory_usage() {
+    local memory_info
+    memory_info=$($CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command="/core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)" 2>/dev/null)
+    
+    local used_memory max_memory
+    used_memory=$(echo "$memory_info" | grep '"used"' | sed 's/.*=> \([0-9]*\).*/\1/')
+    max_memory=$(echo "$memory_info" | grep '"max"' | sed 's/.*=> \([0-9]*\).*/\1/')
+    
+    if [ -n "$used_memory" ] && [ -n "$max_memory" ] && [ "$max_memory" -gt 0 ]; then
+        local usage_percent=$((used_memory * 100 / max_memory))
+        local used_mb=$((used_memory / 1024 / 1024))
+        local max_mb=$((max_memory / 1024 / 1024))
+        echo "${usage_percent}% (${used_mb}MB / ${max_mb}MB)"
+    else
+        echo "Unable to retrieve"
+    fi
+}
+
+# Function to get thread count
+get_thread_count() {
+    $CLI_SCRIPT --connect --controller=localhost:9990 \
+        --command="/core-service=platform-mbean/type=threading:read-attribute(name=thread-count)" 2>/dev/null | \
+        grep '"result"' | sed 's/.*=> \([0-9]*\).*/\1/'
+}
+
+# Display dashboard
+echo "Server Status: $(get_server_status)"
+echo "Memory Usage:  $(get_memory_usage)"
+echo "Thread Count:  $(get_thread_count)"
+echo "Last Updated:  $(date)"
+echo
+echo "=========================================="
+EOF
+Make the dashboard executable:
+chmod +x dashboard.sh
+Run the dashboard:
+./dashboard.sh
+Troubleshooting Tips
+Common Issues and Solutions
+Issue 1: CLI connection fails
+
+Solution: Verify JBoss EAP is running and management interface is accessible
+Command: netstat -tlnp | grep 9990
+Issue 2: Permission denied when creating log files
+
+Solution: Ensure proper permissions for log directory
+Command: sudo mkdir -p /var/log && sudo chown $USER:$USER /var/log/jboss-*.log
+Issue 3: Scripts don't execute
+
+Solution: Check script permissions and shebang line
+Command: chmod +x script_name.sh
+Issue 4: Memory statistics not available
+
+Solution: Ensure JVM management beans are enabled
+Check: Verify JBoss EAP is running with management interface enabled
+Verification Commands
+Test CLI connectivity:
+/opt/jboss-eap-7.4/bin/jboss-cli.sh --connect --controller=localhost:9990 --command=":whoami"
+Verify server is responding:
+curl -I http://localhost:8080
+Check management interface:
+curl -I http://localhost:9990
+Conclusion
+In this lab, you have successfully learned how to monitor and manage JBoss EAP servers using command-line tools and automated scripts. You accomplished the following key tasks:
+
+What You Learned:
+
+Used the :read-attribute CLI command to monitor various server health metrics including server state, memory usage, thread counts, and CPU utilization
+Implemented server lifecycle management by starting, stopping, and restarting managed servers through CLI commands
+Created comprehensive monitoring scripts that can detect health issues and generate alerts
+Set up automated monitoring systems with logging and alerting capabilities
+Built a real-time dashboard for monitoring server status
+Why This Matters: Effective monitoring and management of JBoss EAP instances is crucial for maintaining application availability and performance in production environments. The skills you've developed enable you to:
+
+Proactively identify and resolve server issues before they impact users
+Implement automated monitoring solutions that reduce manual oversight requirements
+Maintain high availability through proper server lifecycle management
+Create comprehensive health monitoring systems that provide visibility into server performance
+These monitoring and management capabilities are essential for any enterprise application server administrator and directly support the objectives of the Red Hat Certified Specialist in Enterprise Application Server Administration exam. The automated scripts and monitoring techniques you've implemented can be adapted and extended for use in real production environments.

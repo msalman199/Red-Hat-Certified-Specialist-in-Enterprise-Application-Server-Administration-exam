@@ -1,0 +1,379 @@
+Lab 6: Configuring Server Groups and Profiles
+Objectives
+By the end of this lab, you will be able to:
+
+Understand the concept of server groups and profiles in JBoss EAP domain mode
+Edit the domain.xml configuration file to define server groups and profiles
+Create custom profiles with specific subsystem configurations
+Assign profiles to server groups effectively
+Verify server group configurations and troubleshoot common issues
+Manage multiple server instances using domain controller architecture
+Prerequisites
+Before starting this lab, you should have:
+
+Basic understanding of JBoss EAP/WildFly application server
+Familiarity with XML configuration files
+Knowledge of Linux command line operations
+Understanding of Java application server concepts
+Completed previous labs on JBoss EAP installation and basic configuration
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS/RHEL 8 Linux system
+JBoss EAP 7.4 installed in /opt/jboss-eap
+Domain controller configured and ready to use
+Text editors (vi, nano) available for configuration
+Task 1: Understanding Server Groups and Profiles
+Subtask 1.1: Explore the Domain Architecture
+First, let's understand the current domain configuration structure.
+
+Access your lab environment and open a terminal
+
+Navigate to the JBoss EAP directory:
+
+cd /opt/jboss-eap
+Examine the domain directory structure:
+ls -la domain/
+View the current domain.xml file:
+cat domain/configuration/domain.xml | head -50
+Subtask 1.2: Understand Default Profiles and Server Groups
+Check existing profiles in domain.xml:
+grep -A 5 -B 5 "<profile name=" domain/configuration/domain.xml
+Check existing server groups:
+grep -A 10 -B 2 "<server-group name=" domain/configuration/domain.xml
+Start the domain controller to see current configuration:
+./bin/domain.sh &
+Wait for startup (about 30 seconds), then check the process:
+ps aux | grep java
+Task 2: Edit domain.xml to Define Server Groups and Profiles
+Subtask 2.1: Create a Backup and Prepare for Editing
+Stop the domain controller if running:
+pkill -f "jboss-eap.*domain"
+Create a backup of the domain.xml file:
+cp domain/configuration/domain.xml domain/configuration/domain.xml.backup
+Verify the backup was created:
+ls -la domain/configuration/domain.xml*
+Subtask 2.2: Create Custom Profiles
+Open domain.xml for editing:
+nano domain/configuration/domain.xml
+Locate the profiles section (around line 20-30). You'll see existing profiles like default and full.
+
+Add a new custom profile for web applications. Insert this after the existing profiles but before the </profiles> closing tag:
+
+<profile name="web-profile">
+    <subsystem xmlns="urn:jboss:domain:logging:8.0">
+        <console-handler name="CONSOLE">
+            <level name="INFO"/>
+            <formatter>
+                <named-formatter name="COLOR-PATTERN"/>
+            </formatter>
+        </console-handler>
+        <root-logger>
+            <level name="INFO"/>
+            <handlers>
+                <handler name="CONSOLE"/>
+            </handlers>
+        </root-logger>
+        <formatter name="PATTERN">
+            <pattern-formatter pattern="%d{yyyy-MM-dd HH:mm:ss,SSS} %-5p [%c] (%t) %s%e%n"/>
+        </formatter>
+        <formatter name="COLOR-PATTERN">
+            <pattern-formatter pattern="%K{level}%d{HH:mm:ss,SSS} %-5p [%c] (%t) %s%e%n"/>
+        </formatter>
+    </subsystem>
+    <subsystem xmlns="urn:jboss:domain:undertow:12.0" default-server="default-server" default-virtual-host="default-host" default-servlet-container="default" default-security-domain="other" statistics-enabled="${wildfly.undertow.statistics-enabled:${wildfly.statistics-enabled:false}}">
+        <buffer-cache name="default"/>
+        <server name="default-server">
+            <http-listener name="default" socket-binding="http" redirect-socket="https" enable-http2="true"/>
+            <host name="default-host" alias="localhost">
+                <location name="/" handler="welcome-content"/>
+                <http-invoker http-authentication-factory="application-http-authentication"/>
+            </host>
+        </server>
+        <servlet-container name="default">
+            <jsp-config/>
+            <websockets/>
+        </servlet-container>
+        <handlers>
+            <file name="welcome-content" path="${jboss.home.dir}/welcome-content"/>
+        </handlers>
+    </subsystem>
+    <subsystem xmlns="urn:jboss:domain:deployment-scanner:2.0">
+        <deployment-scanner path="deployments" relative-to="jboss.server.base.dir" scan-interval="5000" runtime-failure-causes-rollback="${jboss.deployment.scanner.rollback.on.failure:false}"/>
+    </subsystem>
+</profile>
+Add another profile for microservices. Insert this after the web-profile:
+<profile name="microservice-profile">
+    <subsystem xmlns="urn:jboss:domain:logging:8.0">
+        <console-handler name="CONSOLE">
+            <level name="INFO"/>
+            <formatter>
+                <named-formatter name="COLOR-PATTERN"/>
+            </formatter>
+        </console-handler>
+        <root-logger>
+            <level name="INFO"/>
+            <handlers>
+                <handler name="CONSOLE"/>
+            </handlers>
+        </root-logger>
+        <formatter name="PATTERN">
+            <pattern-formatter pattern="%d{yyyy-MM-dd HH:mm:ss,SSS} %-5p [%c] (%t) %s%e%n"/>
+        </formatter>
+        <formatter name="COLOR-PATTERN">
+            <pattern-formatter pattern="%K{level}%d{HH:mm:ss,SSS} %-5p [%c] (%t) %s%e%n"/>
+        </formatter>
+    </subsystem>
+    <subsystem xmlns="urn:jboss:domain:undertow:12.0" default-server="default-server" default-virtual-host="default-host" default-servlet-container="default" default-security-domain="other" statistics-enabled="${wildfly.undertow.statistics-enabled:${wildfly.statistics-enabled:false}}">
+        <buffer-cache name="default"/>
+        <server name="default-server">
+            <http-listener name="default" socket-binding="http" redirect-socket="https" enable-http2="true"/>
+            <host name="default-host" alias="localhost">
+                <location name="/" handler="welcome-content"/>
+                <http-invoker http-authentication-factory="application-http-authentication"/>
+            </host>
+        </server>
+        <servlet-container name="default">
+            <jsp-config/>
+            <websockets/>
+        </servlet-container>
+        <handlers>
+            <file name="welcome-content" path="${jboss.home.dir}/welcome-content"/>
+        </handlers>
+    </subsystem>
+    <subsystem xmlns="urn:jboss:domain:deployment-scanner:2.0">
+        <deployment-scanner path="deployments" relative-to="jboss.server.base.dir" scan-interval="5000" runtime-failure-causes-rollback="${jboss.deployment.scanner.rollback.on.failure:false}"/>
+    </subsystem>
+    <subsystem xmlns="urn:jboss:domain:jaxrs:2.0"/>
+</profile>
+Save the file (Ctrl+X, then Y, then Enter in nano)
+Subtask 2.3: Define Custom Server Groups
+Open domain.xml again to add server groups:
+nano domain/configuration/domain.xml
+Locate the server-groups section (usually after the profiles section)
+
+Add new server groups before the </server-groups> closing tag:
+
+<server-group name="web-servers" profile="web-profile">
+    <jvm name="default">
+        <heap size="512m" max-size="1024m"/>
+    </jvm>
+    <socket-binding-group ref="standard-sockets"/>
+</server-group>
+
+<server-group name="microservice-servers" profile="microservice-profile">
+    <jvm name="default">
+        <heap size="256m" max-size="512m"/>
+    </jvm>
+    <socket-binding-group ref="standard-sockets"/>
+</server-group>
+
+<server-group name="production-web-servers" profile="web-profile">
+    <jvm name="default">
+        <heap size="1024m" max-size="2048m"/>
+        <jvm-options>
+            <option value="-XX:+UseG1GC"/>
+            <option value="-XX:MaxGCPauseMillis=200"/>
+        </jvm-options>
+    </jvm>
+    <socket-binding-group ref="standard-sockets"/>
+    <deployments>
+        <!-- Deployments will be added here -->
+    </deployments>
+</server-group>
+Save the file (Ctrl+X, then Y, then Enter)
+Task 3: Assign Profiles to Server Groups
+Subtask 3.1: Verify Profile-Server Group Assignments
+Check the profile assignments you just created:
+grep -A 5 "server-group name=" domain/configuration/domain.xml
+Validate the XML syntax of your domain.xml file:
+xmllint --noout domain/configuration/domain.xml
+If there are XML errors, you'll see error messages. If successful, no output means the XML is valid.
+
+Subtask 3.2: Configure Server Instances for Server Groups
+Open domain.xml to add server instances:
+nano domain/configuration/domain.xml
+Locate the servers section (usually near the end of the file, within the <host> element)
+
+Add server instances for your new server groups. Replace or add after existing server definitions:
+
+<server name="web-server-1" group="web-servers" auto-start="true">
+    <socket-bindings port-offset="100"/>
+</server>
+
+<server name="web-server-2" group="web-servers" auto-start="false">
+    <socket-bindings port-offset="200"/>
+</server>
+
+<server name="microservice-1" group="microservice-servers" auto-start="true">
+    <socket-bindings port-offset="300"/>
+</server>
+
+<server name="production-web-1" group="production-web-servers" auto-start="false">
+    <socket-bindings port-offset="400"/>
+</server>
+Save the file
+Subtask 3.3: Configure JVM Settings for Different Server Groups
+Open domain.xml one more time:
+nano domain/configuration/domain.xml
+Locate your server groups and ensure they have appropriate JVM configurations as shown in the previous steps.
+
+Verify the socket-binding-group references are correct. Each server group should reference standard-sockets.
+
+Save and close the file
+
+Task 4: Verify the Server Group Configuration
+Subtask 4.1: Start the Domain Controller and Test Configuration
+Start the domain controller:
+./bin/domain.sh
+Wait for startup (about 60 seconds) and monitor the logs for any errors:
+tail -f domain/log/host-controller.log
+Press Ctrl+C to stop following the log when startup is complete.
+
+Check which servers started automatically:
+ps aux | grep java | grep server
+Subtask 4.2: Use Management CLI to Verify Configuration
+Open a new terminal and connect to the management CLI:
+cd /opt/jboss-eap
+./bin/jboss-cli.sh --connect
+List all profiles:
+/profile=*:read-resource
+List all server groups:
+/server-group=*:read-resource
+Check specific server group configuration:
+/server-group=web-servers:read-resource(recursive=true)
+List all servers and their status:
+/host=master/server=*:read-attribute(name=server-state)
+Start a stopped server:
+/host=master/server=web-server-2:start
+Check server status again:
+/host=master/server=*:read-attribute(name=server-state)
+Subtask 4.3: Test Server Group Functionality
+Deploy a simple application to a server group. First, create a simple web application:
+mkdir -p /tmp/test-app/WEB-INF
+Create a simple HTML file:
+cat > /tmp/test-app/index.html << 'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Server Group Test</title>
+</head>
+<body>
+    <h1>Hello from Server Group!</h1>
+    <p>This application is deployed to a server group.</p>
+</body>
+</html>
+EOF
+Create a web.xml file:
+cat > /tmp/test-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    <display-name>Test Application</display-name>
+</web-app>
+EOF
+Create a WAR file:
+cd /tmp/test-app
+jar -cvf ../test-app.war *
+cd /opt/jboss-eap
+Deploy to a server group using CLI:
+./bin/jboss-cli.sh --connect --command="deploy /tmp/test-app.war --server-groups=web-servers"
+Verify deployment:
+./bin/jboss-cli.sh --connect --command="/server-group=web-servers/deployment=test-app.war:read-resource"
+Test the application (web-server-1 runs on port 8180, web-server-2 on port 8280):
+curl http://localhost:8180/test-app/
+curl http://localhost:8280/test-app/
+Subtask 4.4: Monitor and Manage Server Groups
+Check server group status:
+./bin/jboss-cli.sh --connect --command="/server-group=web-servers:read-attribute(name=profile)"
+Stop all servers in a group:
+./bin/jboss-cli.sh --connect --command="/server-group=web-servers:stop-servers"
+Start all servers in a group:
+./bin/jboss-cli.sh --connect --command="/server-group=web-servers:start-servers"
+Check individual server logs:
+tail -f domain/servers/web-server-1/log/server.log
+Press Ctrl+C to stop following the log.
+
+Troubleshooting Common Issues
+Issue 1: XML Syntax Errors
+Problem: Domain controller fails to start due to XML syntax errors.
+
+Solution:
+
+# Validate XML syntax
+xmllint --noout domain/configuration/domain.xml
+
+# If errors exist, restore backup and try again
+cp domain/configuration/domain.xml.backup domain/configuration/domain.xml
+Issue 2: Port Conflicts
+Problem: Servers fail to start due to port conflicts.
+
+Solution:
+
+# Check which ports are in use
+netstat -tulpn | grep :8080
+netstat -tulpn | grep :8180
+
+# Adjust port-offset values in domain.xml if needed
+Issue 3: Server Won't Start
+Problem: Individual servers fail to start.
+
+Solution:
+
+# Check server logs
+tail -f domain/servers/[server-name]/log/server.log
+
+# Check host controller logs
+tail -f domain/log/host-controller.log
+
+# Verify server configuration
+./bin/jboss-cli.sh --connect --command="/host=master/server=[server-name]:read-resource"
+Issue 4: Profile Not Found
+Problem: Server group references a non-existent profile.
+
+Solution:
+
+# List available profiles
+./bin/jboss-cli.sh --connect --command="/profile=*:read-resource"
+
+# Verify profile name in server group configuration
+grep -A 3 "server-group name=" domain/configuration/domain.xml
+Verification Checklist
+Before completing this lab, verify the following:
+
+ Domain controller starts without errors
+ Custom profiles (web-profile, microservice-profile) are created
+ Server groups are properly configured with correct profile assignments
+ Server instances are created and assigned to appropriate server groups
+ At least one server from each group can start successfully
+ Test application deploys and runs on server group members
+ Management CLI commands work for server group operations
+ Port offsets are configured correctly to avoid conflicts
+Conclusion
+In this lab, you have successfully:
+
+Created custom profiles tailored for different application types (web applications and microservices)
+Configured server groups with specific profiles, JVM settings, and socket binding configurations
+Assigned profiles to server groups and created server instances within those groups
+Verified the configuration using both the management CLI and practical testing with application deployment
+Learned troubleshooting techniques for common domain configuration issues
+Why This Matters: Server groups and profiles are fundamental concepts in JBoss EAP domain mode that enable:
+
+Centralized Management: Manage multiple server instances from a single domain controller
+Configuration Consistency: Ensure all servers in a group have identical configurations
+Scalability: Easily add new servers to existing groups
+Environment Separation: Different profiles for development, testing, and production
+Resource Optimization: Tailor JVM settings and subsystems for specific application requirements
+This knowledge is essential for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and for managing enterprise-scale JBoss EAP deployments in production environments.
+
+Next Steps: In future labs, you'll learn about:
+
+Advanced deployment strategies across server groups
+Load balancing and clustering configurations
+Security domain configurations for different server groups
+Monitoring and performance tuning for domain deployments

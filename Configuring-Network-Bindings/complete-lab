@@ -1,0 +1,440 @@
+Lab 17: Configuring Network Bindings
+Objectives
+By the end of this lab, students will be able to:
+
+Configure persistent network bindings for JBoss EAP to avoid dynamic port allocation issues
+Modify domain.xml and standalone.xml configuration files to define fixed network bindings
+Set up TCP unicast for reliable network communication between JBoss nodes
+Test and verify communication between multiple JBoss EAP instances
+Understand the importance of network binding configuration in enterprise environments
+Troubleshoot common network binding issues in JBoss EAP deployments
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Linux command line operations
+Familiarity with XML configuration files
+Knowledge of networking concepts (IP addresses, ports, TCP/UDP)
+Understanding of JBoss EAP architecture and basic administration
+Experience with text editors like vi/vim or nano
+Lab Environment
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS/RHEL 8 Linux system
+JBoss EAP 7.4 installed in /opt/jboss-eap-7.4
+Java 11 OpenJDK
+Network tools for testing connectivity
+Task 1: Understanding Network Bindings and Initial Setup
+Subtask 1.1: Examine Current Network Configuration
+First, let's understand the current network binding configuration in JBoss EAP.
+
+Access your lab environment by clicking the Start Lab button provided by Al Nafi.
+
+Open a terminal and navigate to the JBoss EAP installation directory:
+
+cd /opt/jboss-eap-7.4
+ls -la
+Check the current network interfaces on your system:
+ip addr show
+hostname -I
+Examine the default standalone configuration:
+cd /opt/jboss-eap-7.4/standalone/configuration
+ls -la
+cat standalone.xml | grep -A 10 -B 5 "socket-binding-group"
+Subtask 1.2: Create Backup Configurations
+Before making changes, create backup copies of the configuration files.
+
+Create backup directory:
+mkdir -p /opt/jboss-eap-7.4/backup-configs
+Backup standalone configuration:
+cp /opt/jboss-eap-7.4/standalone/configuration/standalone.xml /opt/jboss-eap-7.4/backup-configs/standalone.xml.backup
+Backup domain configuration (if using domain mode):
+cp /opt/jboss-eap-7.4/domain/configuration/domain.xml /opt/jboss-eap-7.4/backup-configs/domain.xml.backup
+cp /opt/jboss-eap-7.4/domain/configuration/host.xml /opt/jboss-eap-7.4/backup-configs/host.xml.backup
+Verify backups were created:
+ls -la /opt/jboss-eap-7.4/backup-configs/
+Task 2: Configuring Fixed Network Bindings in Standalone Mode
+Subtask 2.1: Modify Standalone Configuration for Fixed Bindings
+Get your system's IP address for configuration:
+SYSTEM_IP=$(hostname -I | awk '{print $1}')
+echo "System IP: $SYSTEM_IP"
+Open the standalone.xml file for editing:
+cd /opt/jboss-eap-7.4/standalone/configuration
+cp standalone.xml standalone.xml.original
+vi standalone.xml
+Locate the socket-binding-group section and modify it. Find the section that looks like this:
+<socket-binding-group name="standard-sockets" default-interface="public" port-offset="${jboss.socket.binding.port-offset:0}">
+Replace the interfaces section with fixed IP bindings. Find the interfaces section and replace it:
+<interfaces>
+    <interface name="management">
+        <inet-address value="127.0.0.1"/>
+    </interface>
+    <interface name="public">
+        <inet-address value="0.0.0.0"/>
+    </interface>
+    <interface name="private">
+        <inet-address value="REPLACE_WITH_YOUR_IP"/>
+    </interface>
+    <interface name="unsecure">
+        <inet-address value="127.0.0.1"/>
+    </interface>
+</interfaces>
+Note: Replace REPLACE_WITH_YOUR_IP with your actual system IP address.
+
+Configure specific socket bindings with fixed ports. Locate the socket-binding-group and ensure these bindings exist:
+<socket-binding-group name="standard-sockets" default-interface="public" port-offset="${jboss.socket.binding.port-offset:0}">
+    <socket-binding name="ajp" port="8009"/>
+    <socket-binding name="http" port="8080"/>
+    <socket-binding name="https" port="8443"/>
+    <socket-binding name="jgroups-mping" interface="private" port="0" multicast-address="${jboss.default.multicast.address:230.0.0.4}" multicast-port="45700"/>
+    <socket-binding name="jgroups-tcp" interface="private" port="7600"/>
+    <socket-binding name="jgroups-tcp-fd" interface="private" port="57600"/>
+    <socket-binding name="jgroups-udp" interface="private" port="55200" multicast-address="${jboss.default.multicast.address:230.0.0.4}" multicast-port="45688"/>
+    <socket-binding name="jgroups-udp-fd" interface="private" port="54200"/>
+    <socket-binding name="management-http" interface="management" port="${jboss.management.http.port:9990}"/>
+    <socket-binding name="management-https" interface="management" port="${jboss.management.https.port:9993}"/>
+    <socket-binding name="txn-recovery-environment" port="4712"/>
+    <socket-binding name="txn-status-manager" port="4713"/>
+</socket-binding-group>
+Subtask 2.2: Create a Custom Standalone Configuration Script
+Create a script to easily apply network binding configurations:
+
+Create a configuration script:
+cat > /opt/jboss-eap-7.4/configure-network-bindings.sh << 'EOF'
+#!/bin/bash
+
+# Get system IP
+SYSTEM_IP=$(hostname -I | awk '{print $1}')
+CONFIG_FILE="/opt/jboss-eap-7.4/standalone/configuration/standalone.xml"
+
+echo "Configuring network bindings for IP: $SYSTEM_IP"
+
+# Backup original file
+cp $CONFIG_FILE ${CONFIG_FILE}.backup.$(date +%Y%m%d_%H%M%S)
+
+# Replace the private interface IP
+sed -i "s/REPLACE_WITH_YOUR_IP/$SYSTEM_IP/g" $CONFIG_FILE
+
+echo "Network bindings configured successfully!"
+echo "Management interface: http://127.0.0.1:9990"
+echo "Application interface: http://$SYSTEM_IP:8080"
+EOF
+Make the script executable:
+chmod +x /opt/jboss-eap-7.4/configure-network-bindings.sh
+Run the configuration script:
+/opt/jboss-eap-7.4/configure-network-bindings.sh
+Task 3: Setting Up TCP Unicast for Network Communication
+Subtask 3.1: Configure JGroups for TCP Unicast
+TCP unicast is more reliable than multicast in many network environments, especially in cloud deployments.
+
+Locate the JGroups subsystem in standalone.xml:
+cd /opt/jboss-eap-7.4/standalone/configuration
+grep -n "subsystem xmlns=\"urn:jboss:domain:jgroups" standalone.xml
+Create a custom JGroups stack configuration. Add this configuration to the JGroups subsystem:
+# First, let's create a patch file for the JGroups configuration
+cat > /tmp/jgroups-tcp-patch.xml << 'EOF'
+<stack name="tcp-unicast">
+    <transport type="TCP" socket-binding="jgroups-tcp">
+        <property name="bind_addr">${jgroups.bind_addr:SITE_LOCAL}</property>
+    </transport>
+    <protocol type="TCPPING">
+        <property name="initial_hosts">127.0.0.1[7600]</property>
+        <property name="port_range">0</property>
+        <property name="timeout">3000</property>
+        <property name="num_initial_members">1</property>
+    </protocol>
+    <protocol type="MERGE3"/>
+    <protocol type="FD_SOCK" socket-binding="jgroups-tcp-fd"/>
+    <protocol type="FD_ALL"/>
+    <protocol type="VERIFY_SUSPECT"/>
+    <protocol type="pbcast.NAKACK2"/>
+    <protocol type="UNICAST3"/>
+    <protocol type="pbcast.STABLE"/>
+    <protocol type="pbcast.GMS"/>
+    <protocol type="MFC"/>
+    <protocol type="FRAG3"/>
+</stack>
+EOF
+Apply the JGroups TCP configuration by editing standalone.xml:
+# Create a backup
+cp standalone.xml standalone.xml.before-jgroups
+
+# Edit the file to add TCP unicast stack
+vi standalone.xml
+Find the JGroups subsystem section and add the TCP unicast stack before the closing </subsystem> tag:
+
+<subsystem xmlns="urn:jboss:domain:jgroups:8.0">
+    <channels default="ee">
+        <channel name="ee" stack="tcp-unicast" cluster="ejb"/>
+    </channels>
+    <stacks>
+        <stack name="udp">
+            <!-- existing UDP stack configuration -->
+        </stack>
+        <stack name="tcp">
+            <!-- existing TCP stack configuration -->
+        </stack>
+        <stack name="tcp-unicast">
+            <transport type="TCP" socket-binding="jgroups-tcp">
+                <property name="bind_addr">${jgroups.bind_addr:SITE_LOCAL}</property>
+            </transport>
+            <protocol type="TCPPING">
+                <property name="initial_hosts">127.0.0.1[7600]</property>
+                <property name="port_range">0</property>
+                <property name="timeout">3000</property>
+                <property name="num_initial_members">1</property>
+            </protocol>
+            <protocol type="MERGE3"/>
+            <protocol type="FD_SOCK" socket-binding="jgroups-tcp-fd"/>
+            <protocol type="FD_ALL"/>
+            <protocol type="VERIFY_SUSPECT"/>
+            <protocol type="pbcast.NAKACK2"/>
+            <protocol type="UNICAST3"/>
+            <protocol type="pbcast.STABLE"/>
+            <protocol type="pbcast.GMS"/>
+            <protocol type="MFC"/>
+            <protocol type="FRAG3"/>
+        </stack>
+    </stacks>
+</subsystem>
+Subtask 3.2: Configure Multiple Node Setup
+For testing communication between nodes, we'll set up a second JBoss instance.
+
+Create a second standalone configuration:
+cd /opt/jboss-eap-7.4/standalone/configuration
+cp standalone.xml standalone-node2.xml
+Modify the second node configuration:
+# Edit standalone-node2.xml for different ports
+sed -i 's/port-offset="${jboss.socket.binding.port-offset:0}"/port-offset="${jboss.socket.binding.port-offset:100}"/g' standalone-node2.xml
+Update TCPPING configuration for both nodes:
+# Get system IP for multi-node configuration
+SYSTEM_IP=$(hostname -I | awk '{print $1}')
+
+# Update both configurations to include both node addresses
+sed -i "s/127.0.0.1\[7600\]/${SYSTEM_IP}[7600],${SYSTEM_IP}[7700]/g" standalone.xml
+sed -i "s/127.0.0.1\[7600\]/${SYSTEM_IP}[7600],${SYSTEM_IP}[7700]/g" standalone-node2.xml
+Task 4: Testing Communication Between JBoss Nodes
+Subtask 4.1: Start the First JBoss Node
+Start the first JBoss EAP instance:
+cd /opt/jboss-eap-7.4
+./bin/standalone.sh -c standalone.xml -b 0.0.0.0 -bmanagement 127.0.0.1 &
+Wait for startup and check the logs:
+# Wait a few seconds for startup
+sleep 10
+
+# Check if the server started successfully
+tail -f standalone/log/server.log | grep -E "(Started|Bound|JGroups)"
+Press Ctrl+C to stop following the log.
+
+Verify the server is running:
+# Check if ports are bound
+netstat -tlnp | grep java
+Test management interface:
+curl -s http://127.0.0.1:9990/management | head -5
+Subtask 4.2: Start the Second JBoss Node
+Open a new terminal session and start the second node:
+cd /opt/jboss-eap-7.4
+./bin/standalone.sh -c standalone-node2.xml -b 0.0.0.0 -bmanagement 127.0.0.1 -Djboss.socket.binding.port-offset=100 &
+Monitor both nodes' logs for cluster formation:
+# Check first node log for cluster messages
+tail -20 standalone/log/server.log | grep -i cluster
+
+# Check second node log
+tail -20 standalone/log/server.log | grep -i cluster
+Subtask 4.3: Verify Network Communication
+Check port bindings for both nodes:
+# First node ports (default)
+netstat -tlnp | grep :8080
+netstat -tlnp | grep :9990
+netstat -tlnp | grep :7600
+
+# Second node ports (offset +100)
+netstat -tlnp | grep :8180
+netstat -tlnp | grep :10090
+netstat -tlnp | grep :7700
+Test HTTP connectivity to both nodes:
+# Test first node
+curl -s -o /dev/null -w "Node 1 HTTP Status: %{http_code}\n" http://localhost:8080
+
+# Test second node
+curl -s -o /dev/null -w "Node 2 HTTP Status: %{http_code}\n" http://localhost:8180
+Verify JGroups cluster formation:
+# Create a simple test to verify cluster communication
+# Check the management interface for cluster information
+curl -s --digest -u admin:admin123 "http://localhost:9990/management/subsystem/jgroups/channel/ee:read-attribute(name=view)" 2>/dev/null || echo "Management interface not accessible - check authentication"
+Subtask 4.4: Deploy a Test Application
+Create a simple test application:
+mkdir -p /tmp/test-app/WEB-INF
+Create a simple JSP to show node information:
+cat > /tmp/test-app/index.jsp << 'EOF'
+<%@ page import="java.net.*" %>
+<%@ page import="java.util.*" %>
+<html>
+<head><title>JBoss Node Test</title></head>
+<body>
+<h2>JBoss EAP Node Information</h2>
+<p><strong>Server:</strong> <%= request.getServerName() %>:<%= request.getServerPort() %></p>
+<p><strong>Local Address:</strong> <%= InetAddress.getLocalHost().getHostAddress() %></p>
+<p><strong>Session ID:</strong> <%= session.getId() %></p>
+<p><strong>Time:</strong> <%= new Date() %></p>
+<p><strong>JBoss Node:</strong> <%= System.getProperty("jboss.node.name", "unknown") %></p>
+</body>
+</html>
+EOF
+Create web.xml:
+cat > /tmp/test-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://java.sun.com/xml/ns/javaee
+         http://java.sun.com/xml/ns/javaee/web-app_3_0.xsd"
+         version="3.0">
+    <display-name>Node Test Application</display-name>
+</web-app>
+EOF
+Package and deploy the application:
+cd /tmp
+jar -cvf test-app.war -C test-app/ .
+
+# Deploy to both nodes
+cp test-app.war /opt/jboss-eap-7.4/standalone/deployments/
+cp test-app.war /opt/jboss-eap-7.4/standalone/deployments/test-app-node2.war
+Test the deployed applications:
+# Wait for deployment
+sleep 5
+
+# Test both nodes
+echo "Testing Node 1:"
+curl -s http://localhost:8080/test-app/ | grep -E "(Server|Session|Node)"
+
+echo -e "\nTesting Node 2:"
+curl -s http://localhost:8180/test-app-node2/ | grep -E "(Server|Session|Node)"
+Task 5: Advanced Network Binding Configuration
+Subtask 5.1: Configure Domain Mode Network Bindings
+Stop standalone instances if running:
+pkill -f standalone.sh
+Configure domain mode for multiple nodes:
+cd /opt/jboss-eap-7.4/domain/configuration
+cp domain.xml domain.xml.backup
+cp host.xml host.xml.backup
+Edit host.xml for network bindings:
+vi host.xml
+Find and modify the interfaces section:
+
+<interfaces>
+    <interface name="management">
+        <inet-address value="${jboss.bind.address.management:127.0.0.1}"/>
+    </interface>
+    <interface name="public">
+        <inet-address value="${jboss.bind.address:127.0.0.1}"/>
+    </interface>
+    <interface name="private">
+        <inet-address value="${jboss.bind.address.private:127.0.0.1}"/>
+    </interface>
+    <interface name="unsecure">
+        <inet-address value="${jboss.bind.address.unsecure:127.0.0.1}"/>
+    </interface>
+</interfaces>
+Subtask 5.2: Create Network Binding Validation Script
+Create a comprehensive validation script:
+cat > /opt/jboss-eap-7.4/validate-network-bindings.sh << 'EOF'
+#!/bin/bash
+
+echo "=== JBoss EAP Network Binding Validation ==="
+echo "Date: $(date)"
+echo
+
+# Check system network configuration
+echo "1. System Network Configuration:"
+echo "   IP Addresses: $(hostname -I)"
+echo "   Hostname: $(hostname)"
+echo
+
+# Check JBoss processes
+echo "2. JBoss Processes:"
+ps aux | grep -E "(standalone|domain)" | grep -v grep
+echo
+
+# Check port bindings
+echo "3. Port Bindings:"
+echo "   HTTP Ports:"
+netstat -tlnp 2>/dev/null | grep :808 | head -5
+echo "   Management Ports:"
+netstat -tlnp 2>/dev/null | grep :999 | head -5
+echo "   JGroups Ports:"
+netstat -tlnp 2>/dev/null | grep :760 | head -5
+echo
+
+# Check configuration files
+echo "4. Configuration File Status:"
+for config in standalone.xml standalone-node2.xml domain.xml host.xml; do
+    if [ -f "/opt/jboss-eap-7.4/*/configuration/$config" ]; then
+        echo "   $config: EXISTS"
+    else
+        echo "   $config: NOT FOUND"
+    fi
+done
+echo
+
+# Test connectivity
+echo "5. Connectivity Tests:"
+for port in 8080 8180 9990 10090; do
+    if curl -s -o /dev/null -w "" --connect-timeout 2 http://localhost:$port 2>/dev/null; then
+        echo "   Port $port: ACCESSIBLE"
+    else
+        echo "   Port $port: NOT ACCESSIBLE"
+    fi
+done
+
+echo
+echo "=== Validation Complete ==="
+EOF
+Make the script executable and run it:
+chmod +x /opt/jboss-eap-7.4/validate-network-bindings.sh
+/opt/jboss-eap-7.4/validate-network-bindings.sh
+Troubleshooting Common Issues
+Issue 1: Port Already in Use
+Symptoms: Server fails to start with "Address already in use" error.
+
+Solution:
+
+# Find process using the port
+netstat -tlnp | grep :8080
+# Kill the process if necessary
+kill -9 <PID>
+Issue 2: Network Interface Not Available
+Symptoms: Server binds to wrong interface or fails to bind.
+
+Solution:
+
+# Check available interfaces
+ip addr show
+# Update configuration with correct IP
+sed -i 's/OLD_IP/NEW_IP/g' standalone.xml
+Issue 3: JGroups Cluster Not Forming
+Symptoms: Nodes start but don't form a cluster.
+
+Solution:
+
+# Check firewall settings
+systemctl status firewalld
+# Verify TCPPING configuration
+grep -A 5 -B 5 "TCPPING" standalone.xml
+Conclusion
+In this lab, you have successfully:
+
+Configured persistent network bindings for JBoss EAP to ensure consistent port allocation across restarts
+Modified both standalone.xml and domain.xml configurations to define fixed network interfaces and socket bindings
+Implemented TCP unicast communication using JGroups TCPPING protocol for reliable node-to-node communication
+Set up and tested multiple JBoss EAP instances to verify cluster formation and network connectivity
+Created validation and configuration scripts to automate network binding setup and troubleshooting
+Why This Matters: Proper network binding configuration is crucial in enterprise environments where:
+
+Consistent port allocation prevents conflicts with other services
+Fixed IP bindings ensure reliable communication in clustered deployments
+TCP unicast provides more reliable communication than multicast in cloud and virtualized environments
+Proper configuration reduces deployment issues and improves application availability
+These skills are essential for the Red Hat Certified Specialist in Enterprise Application Server Administration exam and real-world JBoss EAP deployments in production environments.
+
+The network binding configurations you've learned will help ensure your JBoss EAP deployments are robust, predictable, and suitable for enterprise production use.

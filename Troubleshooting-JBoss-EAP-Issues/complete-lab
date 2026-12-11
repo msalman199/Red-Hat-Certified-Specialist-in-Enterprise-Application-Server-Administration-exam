@@ -1,0 +1,476 @@
+Lab 20: Troubleshooting JBoss EAP Issues
+Objectives
+By the end of this lab, students will be able to:
+
+Use JBoss CLI and log files to identify and diagnose server and application issues
+Analyze memory usage patterns and optimize JVM settings for better performance
+Troubleshoot clustering problems and resolve deployment failures
+Utilize JMX monitoring tools to gather performance metrics
+Apply systematic troubleshooting methodologies for JBoss EAP environments
+Prerequisites
+Before starting this lab, students should have:
+
+Basic understanding of Java Enterprise Edition (JEE) concepts
+Familiarity with Linux command line operations
+Knowledge of JBoss EAP server architecture and components
+Experience with basic JBoss CLI commands
+Understanding of application server deployment processes
+Lab Environment Setup
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP already installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes:
+
+CentOS 8 Linux machine
+JBoss EAP 7.4 installed and configured
+Sample applications for testing
+Monitoring tools and utilities
+Multiple JBoss EAP instances for clustering scenarios
+Task 1: Using JBoss CLI and Logs to Identify Server and Application Issues
+Subtask 1.1: Accessing JBoss CLI and Basic Diagnostics
+Step 1: Connect to your lab machine and start JBoss EAP
+
+# Navigate to JBoss EAP directory
+cd /opt/jboss-eap-7.4
+
+# Start JBoss EAP in standalone mode
+./bin/standalone.sh
+Step 2: Open a new terminal and connect to JBoss CLI
+
+# Connect to JBoss CLI
+/opt/jboss-eap-7.4/bin/jboss-cli.sh --connect
+
+# Verify connection
+[standalone@localhost:9990 /] version
+Step 3: Check server status and basic information
+
+# Check server state
+[standalone@localhost:9990 /] :read-attribute(name=server-state)
+
+# View server configuration
+[standalone@localhost:9990 /] :read-resource
+
+# Check deployed applications
+[standalone@localhost:9990 /] deployment:read-resource
+Subtask 1.2: Analyzing Server Logs
+Step 4: Examine server log files
+
+# View the main server log
+tail -f /opt/jboss-eap-7.4/standalone/log/server.log
+
+# Check for error patterns
+grep -i "error\|exception\|failed" /opt/jboss-eap-7.4/standalone/log/server.log
+
+# Look for specific application issues
+grep -i "deployment" /opt/jboss-eap-7.4/standalone/log/server.log
+Step 5: Configure log levels for detailed troubleshooting
+
+# In JBoss CLI, increase logging level for troubleshooting
+[standalone@localhost:9990 /] /subsystem=logging/logger=org.jboss.as.server.deployment:add(level=DEBUG)
+
+# Set root logger to DEBUG temporarily
+[standalone@localhost:9990 /] /subsystem=logging/root-logger=ROOT:write-attribute(name=level,value=DEBUG)
+
+# View current logging configuration
+[standalone@localhost:9990 /] /subsystem=logging:read-resource(recursive=true)
+Subtask 1.3: Deploying and Troubleshooting Application Issues
+Step 6: Create a sample application with intentional issues
+
+# Create a simple WAR file with issues
+mkdir -p /tmp/sample-app/WEB-INF
+cat > /tmp/sample-app/index.jsp << 'EOF'
+<%@ page import="java.sql.*" %>
+<html>
+<head><title>Sample App</title></head>
+<body>
+<h1>Database Connection Test</h1>
+<%
+try {
+    // This will cause an issue - missing driver
+    Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/testdb", "user", "pass");
+    out.println("Connection successful!");
+} catch (Exception e) {
+    out.println("Error: " + e.getMessage());
+}
+%>
+</body>
+</html>
+EOF
+
+# Create web.xml
+cat > /tmp/sample-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee" version="3.0">
+    <display-name>Sample Troubleshooting App</display-name>
+</web-app>
+EOF
+
+# Package the application
+cd /tmp
+jar -cvf sample-app.war sample-app/
+Step 7: Deploy and troubleshoot the application
+
+# Deploy the application via CLI
+[standalone@localhost:9990 /] deploy /tmp/sample-app.war
+
+# Check deployment status
+[standalone@localhost:9990 /] deployment=sample-app.war:read-resource
+
+# If deployment fails, check the reason
+[standalone@localhost:9990 /] deployment=sample-app.war:read-attribute(name=status)
+Step 8: Analyze deployment issues in logs
+
+# Monitor logs during deployment
+tail -f /opt/jboss-eap-7.4/standalone/log/server.log | grep -i "sample-app"
+
+# Check for specific error patterns
+grep -A 10 -B 10 "sample-app" /opt/jboss-eap-7.4/standalone/log/server.log
+Task 2: Analyzing Memory Usage and JVM Settings
+Subtask 2.1: Monitoring JVM Memory Usage
+Step 9: Check current JVM memory settings
+
+# View JVM arguments
+ps aux | grep java | grep jboss
+
+# In JBoss CLI, check memory pools
+[standalone@localhost:9990 /] /core-service=platform-mbean/type=memory:read-resource(include-runtime=true)
+
+# Check heap memory usage
+[standalone@localhost:9990 /] /core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)
+
+# Check non-heap memory usage
+[standalone@localhost:9990 /] /core-service=platform-mbean/type=memory:read-attribute(name=non-heap-memory-usage)
+Step 10: Monitor garbage collection statistics
+
+# View GC information
+[standalone@localhost:9990 /] /core-service=platform-mbean/type=garbage-collector:read-resource
+
+# Check specific GC collector stats
+[standalone@localhost:9990 /] /core-service=platform-mbean/type=garbage-collector,name=*:read-resource(include-runtime=true)
+
+# Monitor GC activity in logs
+grep -i "gc\|garbage" /opt/jboss-eap-7.4/standalone/log/server.log
+Subtask 2.2: Configuring JVM Memory Settings
+Step 11: Modify JVM memory settings
+
+# Stop JBoss EAP
+[standalone@localhost:9990 /] shutdown
+
+# Edit standalone configuration
+vi /opt/jboss-eap-7.4/bin/standalone.conf
+
+# Add or modify JAVA_OPTS (add these lines)
+# JAVA_OPTS="$JAVA_OPTS -Xms1024m -Xmx2048m"
+# JAVA_OPTS="$JAVA_OPTS -XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m"
+# JAVA_OPTS="$JAVA_OPTS -XX:+UseG1GC"
+# JAVA_OPTS="$JAVA_OPTS -XX:+PrintGCDetails -XX:+PrintGCTimeStamps"
+Step 12: Enable detailed memory monitoring
+
+# Add JVM flags for memory analysis
+echo 'JAVA_OPTS="$JAVA_OPTS -XX:+HeapDumpOnOutOfMemoryError"' >> /opt/jboss-eap-7.4/bin/standalone.conf
+echo 'JAVA_OPTS="$JAVA_OPTS -XX:HeapDumpPath=/opt/jboss-eap-7.4/standalone/log/"' >> /opt/jboss-eap-7.4/bin/standalone.conf
+
+# Restart JBoss EAP with new settings
+/opt/jboss-eap-7.4/bin/standalone.sh
+Subtask 2.3: Creating Memory Load for Testing
+Step 13: Create a memory-intensive application
+
+# Create memory test servlet
+mkdir -p /tmp/memory-test/WEB-INF/classes
+cat > /tmp/memory-test/WEB-INF/classes/MemoryTestServlet.java << 'EOF'
+import java.io.*;
+import java.util.*;
+import javax.servlet.*;
+import javax.servlet.http.*;
+
+public class MemoryTestServlet extends HttpServlet {
+    private static List<byte[]> memoryHog = new ArrayList<>();
+    
+    public void doGet(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        response.setContentType("text/html");
+        PrintWriter out = response.getWriter();
+        
+        String action = request.getParameter("action");
+        if ("allocate".equals(action)) {
+            // Allocate 10MB
+            memoryHog.add(new byte[10 * 1024 * 1024]);
+            out.println("Allocated 10MB. Total objects: " + memoryHog.size());
+        } else if ("clear".equals(action)) {
+            memoryHog.clear();
+            System.gc();
+            out.println("Memory cleared and GC requested");
+        } else {
+            out.println("Use ?action=allocate or ?action=clear");
+        }
+    }
+}
+EOF
+
+# Create web.xml for servlet
+cat > /tmp/memory-test/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee" version="3.0">
+    <servlet>
+        <servlet-name>MemoryTest</servlet-name>
+        <servlet-class>MemoryTestServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>MemoryTest</servlet-name>
+        <url-pattern>/memory</url-pattern>
+    </servlet-mapping>
+</web-app>
+EOF
+
+# Compile and package
+cd /tmp/memory-test/WEB-INF/classes
+javac -cp /opt/jboss-eap-7.4/modules/system/layers/base/javax/servlet/api/main/jboss-servlet-api_4.0_spec-2.0.0.Final.jar MemoryTestServlet.java
+cd /tmp
+jar -cvf memory-test.war memory-test/
+Step 14: Deploy and test memory usage
+
+# Deploy memory test application
+[standalone@localhost:9990 /] deploy /tmp/memory-test.war
+
+# Test memory allocation
+curl "http://localhost:8080/memory-test/memory?action=allocate"
+
+# Monitor memory usage while testing
+[standalone@localhost:9990 /] /core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)
+Task 3: Troubleshooting Clustering and Deployment Issues
+Subtask 3.1: Setting Up JBoss EAP Cluster
+Step 15: Configure first cluster node
+
+# Stop standalone instance
+[standalone@localhost:9990 /] shutdown
+
+# Start first node in domain mode
+/opt/jboss-eap-7.4/bin/domain.sh --host-config=host-master.xml
+Step 16: Configure clustering in a new terminal
+
+# Connect to domain controller
+/opt/jboss-eap-7.4/bin/jboss-cli.sh --connect --controller=localhost:9990
+
+# Check server groups
+[domain@localhost:9990 /] /server-group=*:read-resource
+
+# Add a new server to main-server-group
+[domain@localhost:9990 /] /host=master/server-config=server-two:add(group=main-server-group,socket-binding-port-offset=100)
+
+# Start the new server
+[domain@localhost:9990 /] /host=master/server-config=server-two:start
+Subtask 3.2: Testing Cluster Communication
+Step 17: Deploy clustered application
+
+# Create a simple clustered web app
+mkdir -p /tmp/cluster-test/WEB-INF
+cat > /tmp/cluster-test/index.jsp << 'EOF'
+<%@ page session="true" %>
+<html>
+<head><title>Cluster Test</title></head>
+<body>
+<h1>Cluster Node Information</h1>
+<p>Server: <%= System.getProperty("jboss.server.name") %></p>
+<p>Session ID: <%= session.getId() %></p>
+<p>Node: <%= System.getProperty("jboss.node.name") %></p>
+<p>Counter: 
+<%
+Integer counter = (Integer) session.getAttribute("counter");
+if (counter == null) {
+    counter = 1;
+} else {
+    counter++;
+}
+session.setAttribute("counter", counter);
+out.println(counter);
+%>
+</p>
+<a href="index.jsp">Refresh</a>
+</body>
+</html>
+EOF
+
+cat > /tmp/cluster-test/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee" version="3.0">
+    <distributable/>
+    <display-name>Cluster Test App</display-name>
+</web-app>
+EOF
+
+# Package the application
+cd /tmp
+jar -cvf cluster-test.war cluster-test/
+Step 18: Deploy to server group and test clustering
+
+# Deploy to main-server-group
+[domain@localhost:9990 /] deploy /tmp/cluster-test.war --server-groups=main-server-group
+
+# Check deployment status on both servers
+[domain@localhost:9990 /] /server-group=main-server-group/deployment=cluster-test.war:read-resource
+
+# Test both nodes
+curl http://localhost:8080/cluster-test/
+curl http://localhost:8180/cluster-test/
+Subtask 3.3: Troubleshooting Cluster Issues
+Step 19: Simulate and troubleshoot cluster problems
+
+# Check cluster membership
+[domain@localhost:9990 /] /host=master/server=server-one/subsystem=jgroups/channel=ee:read-attribute(name=view)
+
+# Monitor cluster logs
+tail -f /opt/jboss-eap-7.4/domain/servers/server-one/log/server.log | grep -i cluster
+
+# Check for split-brain or network partition issues
+grep -i "jgroups\|cluster\|partition" /opt/jboss-eap-7.4/domain/servers/*/log/server.log
+Step 20: Resolve common clustering issues
+
+# Check multicast configuration
+[domain@localhost:9990 /] /profile=full-ha/subsystem=jgroups/stack=udp/transport=UDP:read-resource
+
+# Verify cluster binding
+[domain@localhost:9990 /] /socket-binding-group=full-ha-sockets/socket-binding=jgroups-mping:read-resource
+
+# Test cluster connectivity
+[domain@localhost:9990 /] /host=master/server=server-one/subsystem=jgroups/channel=ee:read-attribute(name=stats-enabled)
+Subtask 3.4: Deployment Troubleshooting
+Step 21: Create problematic deployment scenarios
+
+# Create an application with missing dependencies
+mkdir -p /tmp/broken-app/WEB-INF/lib
+cat > /tmp/broken-app/index.jsp << 'EOF'
+<%@ page import="com.nonexistent.Library" %>
+<html>
+<body>
+<h1>This will fail to deploy</h1>
+<% Library.doSomething(); %>
+</body>
+</html>
+EOF
+
+cat > /tmp/broken-app/WEB-INF/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://java.sun.com/xml/ns/javaee" version="3.0">
+    <display-name>Broken App</display-name>
+</web-app>
+EOF
+
+cd /tmp
+jar -cvf broken-app.war broken-app/
+Step 22: Analyze deployment failures
+
+# Attempt deployment
+[domain@localhost:9990 /] deploy /tmp/broken-app.war --server-groups=main-server-group
+
+# Check deployment status and errors
+[domain@localhost:9990 /] /server-group=main-server-group/deployment=broken-app.war:read-resource(include-runtime=true)
+
+# View detailed error information
+[domain@localhost:9990 /] /host=master/server=server-one/deployment=broken-app.war:read-resource(include-runtime=true)
+Task 4: Using JMX for Advanced Monitoring
+Subtask 4.1: Enabling JMX Monitoring
+Step 23: Configure JMX access
+
+# Enable JMX in domain configuration
+[domain@localhost:9990 /] /host=master/core-service=management/management-interface=http-interface:write-attribute(name=console-enabled,value=true)
+
+# Check JMX connector configuration
+[domain@localhost:9990 /] /profile=full-ha/subsystem=jmx:read-resource
+Step 24: Connect with JConsole
+
+# Start JConsole (if available)
+jconsole service:jmx:remote+http://localhost:9990
+
+# Alternative: Use CLI for JMX operations
+[domain@localhost:9990 /] /core-service=platform-mbean/type=threading:read-attribute(name=thread-count)
+[domain@localhost:9990 /] /core-service=platform-mbean/type=operating-system:read-resource(include-runtime=true)
+Subtask 4.2: Custom MBean Monitoring
+Step 25: Create custom monitoring script
+
+cat > /tmp/jboss-monitor.sh << 'EOF'
+#!/bin/bash
+
+JBOSS_CLI="/opt/jboss-eap-7.4/bin/jboss-cli.sh"
+
+echo "=== JBoss EAP Health Check ==="
+echo "Date: $(date)"
+echo
+
+# Check server status
+echo "Server Status:"
+$JBOSS_CLI --connect --command=":read-attribute(name=server-state)" 2>/dev/null
+
+# Memory usage
+echo -e "\nMemory Usage:"
+$JBOSS_CLI --connect --command="/core-service=platform-mbean/type=memory:read-attribute(name=heap-memory-usage)" 2>/dev/null
+
+# Thread count
+echo -e "\nThread Count:"
+$JBOSS_CLI --connect --command="/core-service=platform-mbean/type=threading:read-attribute(name=thread-count)" 2>/dev/null
+
+# Active sessions
+echo -e "\nActive Sessions:"
+$JBOSS_CLI --connect --command="/deployment=*/subsystem=undertow:read-attribute(name=active-sessions)" 2>/dev/null
+
+# Check deployments
+echo -e "\nDeployment Status:"
+$JBOSS_CLI --connect --command="deployment:read-resource" 2>/dev/null | grep -E "(name|status)"
+
+echo -e "\n=== End Health Check ==="
+EOF
+
+chmod +x /tmp/jboss-monitor.sh
+/tmp/jboss-monitor.sh
+Troubleshooting Common Issues
+Issue 1: OutOfMemoryError
+Symptoms: Application crashes with heap space errors
+
+Solution:
+
+# Increase heap size
+echo 'JAVA_OPTS="$JAVA_OPTS -Xmx4096m"' >> /opt/jboss-eap-7.4/bin/standalone.conf
+
+# Enable heap dump analysis
+echo 'JAVA_OPTS="$JAVA_OPTS -XX:+HeapDumpOnOutOfMemoryError"' >> /opt/jboss-eap-7.4/bin/standalone.conf
+Issue 2: Deployment Failures
+Symptoms: Applications fail to deploy or start
+
+Solution:
+
+# Check deployment scanner
+[standalone@localhost:9990 /] /subsystem=deployment-scanner/scanner=default:read-resource
+
+# Verify application structure
+jar -tf your-app.war | head -20
+
+# Check for conflicting deployments
+[standalone@localhost:9990 /] deployment:read-resource
+Issue 3: Clustering Problems
+Symptoms: Session replication not working, cluster members not visible
+
+Solution:
+
+# Verify multicast is working
+[domain@localhost:9990 /] /profile=full-ha/subsystem=jgroups/stack=udp:read-resource
+
+# Check firewall settings
+firewall-cmd --list-all
+
+# Test cluster communication
+[domain@localhost:9990 /] /host=master/server=server-one/subsystem=jgroups/channel=ee:read-attribute(name=view)
+Conclusion
+In this comprehensive troubleshooting lab, you have learned essential skills for maintaining and diagnosing JBoss EAP environments. You successfully:
+
+Mastered CLI-based diagnostics by using JBoss CLI commands to check server status, analyze deployments, and configure logging levels for detailed troubleshooting
+Analyzed memory management by monitoring JVM heap usage, configuring garbage collection settings, and identifying memory leaks through practical testing scenarios
+Resolved clustering issues by setting up multi-node clusters, testing session replication, and diagnosing common cluster communication problems
+Implemented monitoring strategies using JMX beans and custom monitoring scripts to proactively identify performance bottlenecks
+These troubleshooting skills are crucial for enterprise application server administration and directly align with Red Hat Certified Specialist requirements. The systematic approach you've learned - from log analysis to performance monitoring - will help you maintain robust, high-performance JBoss EAP environments in production settings.
+
+Key Takeaways:
+
+Always start with logs and CLI diagnostics for initial problem identification
+Memory issues require both JVM tuning and application-level analysis
+Clustering problems often stem from network configuration or firewall issues
+Proactive monitoring prevents many issues from becoming critical problems
+Documentation of troubleshooting steps helps build institutional knowledge
+Continue practicing these techniques in different scenarios to build expertise in enterprise application server troubleshooting.

@@ -1,0 +1,519 @@
+Video
+Lab Material
+Lab 18: Automating Domain Management
+Objectives
+By the end of this lab, students will be able to:
+
+• Create and execute JBoss CLI scripts to automate domain management tasks • Implement automated server start/stop operations using CLI scripts • Automate deployment management processes • Configure server settings through scripted automation • Schedule automation tasks using Linux cron jobs • Understand best practices for domain automation in enterprise environments
+
+Prerequisites
+Before starting this lab, students should have:
+
+• Basic understanding of JBoss EAP/WildFly domain mode concepts • Familiarity with Linux command line operations • Knowledge of basic shell scripting concepts • Understanding of cron job scheduling in Linux • Previous experience with JBoss CLI commands
+
+Lab Environment Setup
+Ready-to-Use Cloud Machines: Al Nafi provides pre-configured Linux-based cloud machines with JBoss EAP installed. Simply click Start Lab to access your environment - no need to build your own VM or install software.
+
+Your lab environment includes: • CentOS/RHEL 8 Linux system • JBoss EAP 7.4 installed and configured • Domain controller and host controller setup • Sample applications for deployment testing
+
+Task 1: Creating CLI Scripts for Server Management
+Subtask 1.1: Setting Up the CLI Script Environment
+First, let's create a dedicated directory for our automation scripts and verify our domain setup.
+
+Create the automation directory:
+mkdir -p /opt/jboss/automation-scripts
+cd /opt/jboss/automation-scripts
+Verify domain controller status:
+sudo systemctl status jboss-eap
+Check domain configuration:
+/opt/jboss/jboss-eap-7.4/bin/jboss-cli.sh --connect --controller=localhost:9990 --command=":read-attribute(name=launch-type)"
+Subtask 1.2: Creating Server Start/Stop Scripts
+Now we'll create CLI scripts to automate server lifecycle management.
+
+Create a server start script:
+cat > start-servers.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Start all servers in server-group-1
+/server-group=main-server-group:start-servers
+
+# Start all servers in server-group-2 (if exists)
+/server-group=other-server-group:start-servers
+
+# Check server status
+:read-children-names(child-type=server-group)
+
+# Display running servers
+/host=master:read-children-names(child-type=server)
+
+quit
+EOF
+Create a server stop script:
+cat > stop-servers.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Stop all servers gracefully
+/server-group=main-server-group:stop-servers
+
+# Stop other server group if exists
+/server-group=other-server-group:stop-servers
+
+# Verify servers are stopped
+/host=master:read-children-names(child-type=server)
+
+quit
+EOF
+Create a server status check script:
+cat > check-server-status.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Check domain controller status
+:read-attribute(name=server-state)
+
+# List all server groups
+:read-children-names(child-type=server-group)
+
+# Check status of each server in the domain
+/host=master:read-children-names(child-type=server)
+
+# Get detailed server information
+/host=master/server=server-one:read-attribute(name=server-state)
+/host=master/server=server-two:read-attribute(name=server-state)
+
+quit
+EOF
+Make scripts executable and test them:
+chmod +x *.cli
+
+# Test the status check script
+/opt/jboss/jboss-eap-7.4/bin/jboss-cli.sh --file=check-server-status.cli
+Subtask 1.3: Creating Deployment Management Scripts
+Let's create scripts to automate application deployment processes.
+
+Create a deployment script:
+cat > deploy-application.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Deploy application to content repository
+deploy /opt/jboss/sample-apps/sample-app.war --name=sample-app.war
+
+# Assign deployment to server group
+/server-group=main-server-group/deployment=sample-app.war:add(enabled=true)
+
+# Verify deployment status
+/server-group=main-server-group/deployment=sample-app.war:read-attribute(name=status)
+
+# List all deployments
+/server-group=main-server-group:read-children-names(child-type=deployment)
+
+quit
+EOF
+Create an undeploy script:
+cat > undeploy-application.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Remove deployment from server group
+/server-group=main-server-group/deployment=sample-app.war:remove
+
+# Remove from content repository
+undeploy sample-app.war
+
+# Verify removal
+/server-group=main-server-group:read-children-names(child-type=deployment)
+
+quit
+EOF
+Create a deployment status script:
+cat > check-deployments.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# List all deployments in content repository
+:read-children-names(child-type=deployment)
+
+# Check deployments in each server group
+/server-group=main-server-group:read-children-names(child-type=deployment)
+
+# Get detailed deployment information
+/server-group=main-server-group/deployment=*:read-attribute(name=status)
+
+quit
+EOF
+Task 2: Advanced Server Configuration Scripts
+Subtask 2.1: Creating Configuration Management Scripts
+Create a datasource configuration script:
+cat > configure-datasource.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Add MySQL JDBC driver
+/profile=default/subsystem=datasources/jdbc-driver=mysql:add(driver-name=mysql,driver-module-name=com.mysql,driver-xa-datasource-class-name=com.mysql.cj.jdbc.MysqlXADataSource)
+
+# Create datasource
+/profile=default/subsystem=datasources/data-source=MySQLDS:add(jndi-name=java:jboss/datasources/MySQLDS,driver-name=mysql,connection-url=jdbc:mysql://localhost:3306/testdb,user-name=testuser,password=testpass)
+
+# Enable datasource
+/profile=default/subsystem=datasources/data-source=MySQLDS:enable
+
+# Test connection
+/profile=default/subsystem=datasources/data-source=MySQLDS:test-connection-in-pool
+
+quit
+EOF
+Create a JVM configuration script:
+cat > configure-jvm.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Configure JVM settings for server group
+/server-group=main-server-group/jvm=default:write-attribute(name=heap-size,value=1024m)
+/server-group=main-server-group/jvm=default:write-attribute(name=max-heap-size,value=2048m)
+
+# Add JVM options
+/server-group=main-server-group/jvm=default:add-jvm-option(jvm-option="-XX:+UseG1GC")
+/server-group=main-server-group/jvm=default:add-jvm-option(jvm-option="-XX:MaxGCPauseMillis=200")
+
+# Configure system properties
+/server-group=main-server-group/system-property=app.environment:add(value=production)
+
+# Restart servers to apply changes
+/server-group=main-server-group:restart-servers
+
+quit
+EOF
+Create a logging configuration script:
+cat > configure-logging.cli << 'EOF'
+# Connect to domain controller
+connect localhost:9990
+
+# Add custom log category
+/profile=default/subsystem=logging/logger=com.mycompany:add(level=DEBUG)
+
+# Create custom file handler
+/profile=default/subsystem=logging/file-handler=MYAPP:add(file={"path"=>"myapp.log","relative-to"=>"jboss.server.log.dir"},append=true,autoflush=true)
+
+# Set formatter for custom handler
+/profile=default/subsystem=logging/file-handler=MYAPP:write-attribute(name=formatter,value="%d{HH:mm:ss,SSS} %-5p [%c] (%t) %s%e%n")
+
+# Assign handler to logger
+/profile=default/subsystem=logging/logger=com.mycompany:add-handler(name=MYAPP)
+
+quit
+EOF
+Subtask 2.2: Creating Wrapper Shell Scripts
+Create shell scripts that execute our CLI scripts with proper error handling.
+
+Create a master automation script:
+cat > domain-automation.sh << 'EOF'
+#!/bin/bash
+
+# Domain Automation Master Script
+# Usage: ./domain-automation.sh [start|stop|status|deploy|undeploy|configure]
+
+JBOSS_HOME="/opt/jboss/jboss-eap-7.4"
+SCRIPT_DIR="/opt/jboss/automation-scripts"
+LOG_FILE="/var/log/jboss-automation.log"
+
+# Function to log messages
+log_message() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a $LOG_FILE
+}
+
+# Function to execute CLI script
+execute_cli_script() {
+    local script_name=$1
+    log_message "Executing CLI script: $script_name"
+    
+    if [ -f "$SCRIPT_DIR/$script_name" ]; then
+        $JBOSS_HOME/bin/jboss-cli.sh --file=$SCRIPT_DIR/$script_name
+        if [ $? -eq 0 ]; then
+            log_message "Successfully executed: $script_name"
+        else
+            log_message "Error executing: $script_name"
+            exit 1
+        fi
+    else
+        log_message "Script not found: $script_name"
+        exit 1
+    fi
+}
+
+# Main script logic
+case "$1" in
+    start)
+        log_message "Starting domain servers..."
+        execute_cli_script "start-servers.cli"
+        ;;
+    stop)
+        log_message "Stopping domain servers..."
+        execute_cli_script "stop-servers.cli"
+        ;;
+    status)
+        log_message "Checking server status..."
+        execute_cli_script "check-server-status.cli"
+        ;;
+    deploy)
+        log_message "Deploying applications..."
+        execute_cli_script "deploy-application.cli"
+        ;;
+    undeploy)
+        log_message "Undeploying applications..."
+        execute_cli_script "undeploy-application.cli"
+        ;;
+    configure)
+        log_message "Applying configuration changes..."
+        execute_cli_script "configure-datasource.cli"
+        execute_cli_script "configure-jvm.cli"
+        execute_cli_script "configure-logging.cli"
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|status|deploy|undeploy|configure}"
+        exit 1
+        ;;
+esac
+
+log_message "Domain automation task completed: $1"
+EOF
+Make the script executable and test it:
+chmod +x domain-automation.sh
+
+# Test the script
+./domain-automation.sh status
+Task 3: Scheduling Automation Tasks with Cron Jobs
+Subtask 3.1: Creating Monitoring and Maintenance Scripts
+Create a health check script:
+cat > health-check.sh << 'EOF'
+#!/bin/bash
+
+JBOSS_HOME="/opt/jboss/jboss-eap-7.4"
+LOG_FILE="/var/log/jboss-health-check.log"
+EMAIL_ALERT="admin@company.com"
+
+# Function to log messages
+log_message() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a $LOG_FILE
+}
+
+# Check if domain controller is running
+check_domain_controller() {
+    $JBOSS_HOME/bin/jboss-cli.sh --connect --controller=localhost:9990 --command=":read-attribute(name=server-state)" > /dev/null 2>&1
+    return $?
+}
+
+# Check server status
+check_servers() {
+    local result=$($JBOSS_HOME/bin/jboss-cli.sh --connect --controller=localhost:9990 --command="/host=master:read-children-names(child-type=server)" 2>/dev/null)
+    if [[ $result == *"server-one"* ]] && [[ $result == *"server-two"* ]]; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+# Main health check
+log_message "Starting health check..."
+
+if check_domain_controller; then
+    log_message "Domain controller is running"
+    
+    if check_servers; then
+        log_message "All servers are running normally"
+    else
+        log_message "WARNING: Some servers may be down"
+        # Attempt to restart servers
+        /opt/jboss/automation-scripts/domain-automation.sh start
+    fi
+else
+    log_message "CRITICAL: Domain controller is not responding"
+    # Send alert email (if mail is configured)
+    # echo "JBoss domain controller is down" | mail -s "JBoss Alert" $EMAIL_ALERT
+fi
+
+log_message "Health check completed"
+EOF
+Create a log rotation script:
+cat > log-maintenance.sh << 'EOF'
+#!/bin/bash
+
+JBOSS_HOME="/opt/jboss/jboss-eap-7.4"
+LOG_DIR="$JBOSS_HOME/domain/log"
+BACKUP_DIR="/opt/jboss/log-backups"
+RETENTION_DAYS=30
+
+# Create backup directory if it doesn't exist
+mkdir -p $BACKUP_DIR
+
+# Function to rotate logs
+rotate_logs() {
+    local log_file=$1
+    local timestamp=$(date +%Y%m%d_%H%M%S)
+    
+    if [ -f "$log_file" ]; then
+        # Compress and move old log
+        gzip -c "$log_file" > "$BACKUP_DIR/$(basename $log_file)_$timestamp.gz"
+        
+        # Truncate current log
+        > "$log_file"
+        
+        echo "Rotated log: $(basename $log_file)"
+    fi
+}
+
+# Rotate main log files
+rotate_logs "$LOG_DIR/host-controller.log"
+rotate_logs "$LOG_DIR/process-controller.log"
+
+# Clean up old backups
+find $BACKUP_DIR -name "*.gz" -mtime +$RETENTION_DAYS -delete
+
+echo "Log maintenance completed at $(date)"
+EOF
+Make scripts executable:
+chmod +x health-check.sh log-maintenance.sh
+Subtask 3.2: Setting Up Cron Jobs
+Create a cron configuration file:
+cat > jboss-cron-jobs << 'EOF'
+# JBoss Domain Management Cron Jobs
+
+# Health check every 5 minutes
+*/5 * * * * /opt/jboss/automation-scripts/health-check.sh
+
+# Daily log maintenance at 2 AM
+0 2 * * * /opt/jboss/automation-scripts/log-maintenance.sh
+
+# Weekly server restart (Sunday at 3 AM)
+0 3 * * 0 /opt/jboss/automation-scripts/domain-automation.sh stop && sleep 30 && /opt/jboss/automation-scripts/domain-automation.sh start
+
+# Daily deployment status check at 8 AM
+0 8 * * * /opt/jboss/automation-scripts/domain-automation.sh status
+
+# Monthly configuration backup (1st day of month at 1 AM)
+0 1 1 * * tar -czf /opt/jboss/backups/domain-config-$(date +\%Y\%m\%d).tar.gz /opt/jboss/jboss-eap-7.4/domain/configuration/
+EOF
+Install the cron jobs:
+# Create backup directory
+sudo mkdir -p /opt/jboss/backups
+
+# Install cron jobs for jboss user
+sudo crontab -u jboss jboss-cron-jobs
+
+# Verify cron jobs are installed
+sudo crontab -u jboss -l
+Create a cron job management script:
+cat > manage-cron.sh << 'EOF'
+#!/bin/bash
+
+CRON_FILE="/opt/jboss/automation-scripts/jboss-cron-jobs"
+
+case "$1" in
+    install)
+        echo "Installing JBoss cron jobs..."
+        sudo crontab -u jboss $CRON_FILE
+        echo "Cron jobs installed successfully"
+        ;;
+    remove)
+        echo "Removing JBoss cron jobs..."
+        sudo crontab -u jboss -r
+        echo "Cron jobs removed successfully"
+        ;;
+    list)
+        echo "Current JBoss cron jobs:"
+        sudo crontab -u jboss -l
+        ;;
+    *)
+        echo "Usage: $0 {install|remove|list}"
+        exit 1
+        ;;
+esac
+EOF
+
+chmod +x manage-cron.sh
+Subtask 3.3: Testing Automation Scripts
+Test individual CLI scripts:
+# Test server status
+/opt/jboss/jboss-eap-7.4/bin/jboss-cli.sh --file=check-server-status.cli
+
+# Test deployment check
+/opt/jboss/jboss-eap-7.4/bin/jboss-cli.sh --file=check-deployments.cli
+Test the master automation script:
+# Test all functions
+./domain-automation.sh status
+./domain-automation.sh stop
+sleep 10
+./domain-automation.sh start
+Test health check script:
+./health-check.sh
+cat /var/log/jboss-health-check.log
+Verify cron job execution:
+# Check cron service status
+sudo systemctl status crond
+
+# Monitor cron logs
+sudo tail -f /var/log/cron
+Troubleshooting Common Issues
+Issue 1: CLI Connection Problems
+Problem: CLI scripts fail to connect to domain controller Solution:
+
+# Check if domain controller is running
+sudo systemctl status jboss-eap
+
+# Verify port accessibility
+netstat -an | grep 9990
+
+# Check firewall settings
+sudo firewall-cmd --list-ports
+Issue 2: Permission Issues
+Problem: Scripts fail due to permission errors Solution:
+
+# Set proper ownership
+sudo chown -R jboss:jboss /opt/jboss/automation-scripts
+
+# Set correct permissions
+chmod +x /opt/jboss/automation-scripts/*.sh
+chmod 644 /opt/jboss/automation-scripts/*.cli
+Issue 3: Cron Jobs Not Executing
+Problem: Scheduled tasks don't run Solution:
+
+# Check cron service
+sudo systemctl status crond
+
+# Verify cron jobs are installed
+sudo crontab -u jboss -l
+
+# Check cron logs
+sudo tail -f /var/log/cron
+Best Practices for Domain Automation
+Security Considerations
+• Store sensitive information in secure configuration files • Use proper file permissions (600) for scripts containing credentials • Implement logging for audit trails • Use service accounts with minimal required privileges
+
+Monitoring and Alerting
+• Implement comprehensive health checks • Set up email notifications for critical failures • Monitor script execution logs regularly • Create dashboards for automation metrics
+
+Maintenance Guidelines
+• Regular backup of automation scripts • Version control for script changes • Test scripts in development environment first • Document all automation procedures
+
+Conclusion
+In this lab, you have successfully:
+
+• Created comprehensive CLI scripts for automating JBoss domain management tasks including server lifecycle management, deployment operations, and configuration changes
+
+• Implemented robust automation workflows using shell scripts that provide error handling, logging, and proper execution flow for complex domain operations
+
+• Established scheduled automation using Linux cron jobs to perform regular maintenance tasks, health checks, and system monitoring without manual intervention
+
+• Built a complete automation framework that includes monitoring, logging, backup procedures, and troubleshooting capabilities for enterprise-grade domain management
+
+This automation approach is crucial in enterprise environments where:
+
+Consistency is maintained across multiple deployments
+Human error is minimized through scripted processes
+Operational efficiency is improved through scheduled maintenance
+System reliability is enhanced through proactive monitoring
+The skills learned in this lab directly apply to the Red Hat Certified Specialist in Enterprise Application Server Administration exam and real-world enterprise JBoss EAP administration scenarios. These automation techniques form the foundation for DevOps practices and continuous deployment pipelines in modern application server environments.
+
+By mastering domain automation, you can ensure reliable, scalable, and maintainable JBoss EAP deployments that meet enterprise standards for availability and performance.
